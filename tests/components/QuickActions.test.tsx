@@ -13,12 +13,16 @@ const sections = [
   { id: 'wellness', icon: '💚', label: 'Wellness', completed: false },
 ]
 
+// 加分區預設收起來 → 要先點開才看得到補品／感受／訓練／跳明細按鈕
+const openBonus = () => fireEvent.click(screen.getByText('加分（可選）'))
+
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
 describe('QuickActions', () => {
   it('renders all actions (completed and uncompleted)', () => {
     render(<QuickActions enabledSections={sections} onNavigate={vi.fn()} />)
+    openBonus()
 
     expect(screen.getByText('Weight')).toBeInTheDocument()
     expect(screen.getByText('Nutrition')).toBeInTheDocument()
@@ -30,6 +34,7 @@ describe('QuickActions', () => {
   it('calls onNavigate with the correct section id when clicked', () => {
     const onNavigate = vi.fn()
     render(<QuickActions enabledSections={sections} onNavigate={onNavigate} />)
+    openBonus()
 
     fireEvent.click(screen.getByText('Weight'))
     expect(onNavigate).toHaveBeenCalledWith('body')
@@ -40,11 +45,44 @@ describe('QuickActions', () => {
     expect(onNavigate).toHaveBeenCalledTimes(2)
   })
 
-  it('shows "All done" message when every section is completed', () => {
+  it('no longer shows a x/y progress bar or "all done" — all sections done is not the bar', () => {
     const allDone = sections.map(s => ({ ...s, completed: true }))
     render(<QuickActions enabledSections={allDone} onNavigate={vi.fn()} />)
+    openBonus()
 
-    expect(screen.getByText('今天全部完成')).toBeInTheDocument()
+    expect(screen.queryByText('今天全部完成')).not.toBeInTheDocument()
+    expect(screen.queryByText(/今天完成/)).not.toBeInTheDocument()
+  })
+
+  it('keeps the weight input outside the bonus area, and bonus rows collapsed by default', () => {
+    render(
+      <QuickActions
+        enabledSections={sections}
+        onNavigate={vi.fn()}
+        showQuickWeight
+        onQuickWeight={vi.fn().mockResolvedValue(true)}
+        showQuickSupplements
+        onQuickSupplements={vi.fn().mockResolvedValue(true)}
+        bonusSlot={<div>nutrition-intake-card</div>}
+      />
+    )
+
+    // 體重：不用點開就在
+    expect(screen.getByLabelText('今天體重 (kg)')).toBeInTheDocument()
+    // 加分：預設收起來
+    expect(screen.queryByText('今天補品')).not.toBeInTheDocument()
+    expect(screen.queryByText('Weight')).not.toBeInTheDocument()
+    expect(screen.queryByText('nutrition-intake-card')).not.toBeInTheDocument()
+
+    openBonus()
+    expect(screen.getByText('今天補品')).toBeInTheDocument()
+    expect(screen.getByText('Weight')).toBeInTheDocument()
+    expect(screen.getByText('nutrition-intake-card')).toBeInTheDocument()
+  })
+
+  it('opens the bonus area by default when bonusDefaultOpen is set', () => {
+    render(<QuickActions enabledSections={sections} onNavigate={vi.fn()} bonusDefaultOpen />)
+    expect(screen.getByText('Weight')).toBeInTheDocument()
   })
 
   it('renders nothing when enabledSections is empty', () => {
@@ -57,6 +95,7 @@ describe('QuickActions', () => {
 
   it('renders icons alongside labels', () => {
     render(<QuickActions enabledSections={sections} onNavigate={vi.fn()} />)
+    openBonus()
 
     expect(screen.getByText('⚖️')).toBeInTheDocument()
     expect(screen.getByText('🍽️')).toBeInTheDocument()

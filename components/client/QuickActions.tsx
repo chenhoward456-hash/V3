@@ -2,6 +2,7 @@
 
 import { useState, type ReactNode } from 'react'
 import { Check, ChevronRight } from 'lucide-react'
+import BonusCollapse from './BonusCollapse'
 
 interface QuickActionsProps {
   enabledSections: { id: string; icon: ReactNode; label: string; completed: boolean }[]
@@ -44,6 +45,10 @@ interface QuickActionsProps {
   lastMainLiftWeight?: number | null
   /** 記主項重量（寫進 training_logs.compound_weight + compound_lift） */
   onQuickCompoundWeight?: (weight: number) => Promise<boolean>
+  /** 額外放進「加分（可選）」區的內容（例：今日營養攝取卡） */
+  bonusSlot?: ReactNode
+  /** 加分區預設展開（預設 false = 收起來） */
+  bonusDefaultOpen?: boolean
 }
 
 /** 一鍵記飲食達標 — 把「展開→填蛋白/水/碳水→存」降成一下；之後要補細項仍可進卡片(同日 upsert) */
@@ -283,88 +288,82 @@ function QuickTrainingInline({
   )
 }
 
-export default function QuickActions({ enabledSections, onNavigate, topSummary, showQuickWeight, onQuickWeight, todayWeight, showQuickNutrition, onQuickNutrition, showQuickSupplements, onQuickSupplements, showQuickWellness, onQuickWellness, todayEnergyLevel, showQuickTraining, onQuickTraining, todayMainLift, lastMainLiftWeight, onQuickCompoundWeight, todayTrainingType, todayCompoundWeight }: QuickActionsProps) {
-  if (enabledSections.length === 0) return null
+export default function QuickActions({ enabledSections, onNavigate, topSummary, showQuickWeight, onQuickWeight, todayWeight, showQuickNutrition, onQuickNutrition, showQuickSupplements, onQuickSupplements, showQuickWellness, onQuickWellness, todayEnergyLevel, showQuickTraining, onQuickTraining, todayMainLift, lastMainLiftWeight, onQuickCompoundWeight, todayTrainingType, todayCompoundWeight, bonusSlot, bonusDefaultOpen }: QuickActionsProps) {
+  if (enabledSections.length === 0 && !bonusSlot) return null
 
-  const completedCount = enabledSections.filter(s => s.completed).length
-  const allDone = completedCount === enabledSections.length
+  const hasWeight = !!(showQuickWeight && onQuickWeight)
+  const hasSummaryLine = !!topSummary && (topSummary.todayCarbs != null || (topSummary.streak != null && topSummary.streak >= 3))
 
+  // ⚠️ 2026-11-29：體重是唯一必做 → 只有體重留在上面那張卡。
+  // 飲食／補品／感受／訓練 + 跳明細的按鈕全收進「加分（可選）」，預設收起來。
+  // 原本的「今天完成 x/y」進度條和「今天全部完成」拿掉了：五件都記完 ≠ 今天完成，體重記了就算完成。
   return (
-    <div className="bg-white border border-slate-200 rounded-2xl p-5 mb-4">
-      {/* 一行摘要 — 只留「今天該吃多少碳水」這種操作資訊；體重/倒數已在備賽作戰室，不重複 */}
-      {topSummary && (topSummary.todayCarbs != null || (topSummary.streak != null && topSummary.streak >= 3)) && (
-        <div className="flex items-center justify-between mb-2.5">
-          <div className="flex items-center gap-2 text-sm text-gray-700">
-            {topSummary.todayCarbs != null && (
-              <span className="text-gray-500">今天碳水 <span className="font-semibold text-slate-700 tabular-nums">{topSummary.todayCarbs}g</span>（{topSummary.peakLabel || (topSummary.isTrainingDay ? '訓練日' : '休息日')}）</span>
-            )}
-          </div>
-          {topSummary.streak != null && topSummary.streak >= 3 && (
-            <span className="text-xs font-bold text-amber-600 tabular-nums">連續 {topSummary.streak} 天</span>
+    <>
+      {(hasWeight || hasSummaryLine) && (
+        <div className="bg-white border border-slate-200 rounded-2xl p-5 mb-3">
+          {/* 一行摘要 — 只留「今天該吃多少碳水」這種操作資訊；體重/倒數已在備賽作戰室，不重複 */}
+          {hasSummaryLine && topSummary && (
+            <div className={`flex items-center justify-between ${hasWeight ? 'mb-2.5' : ''}`}>
+              <div className="flex items-center gap-2 text-sm text-gray-700">
+                {topSummary.todayCarbs != null && (
+                  <span className="text-gray-500">今天碳水 <span className="font-semibold text-slate-700 tabular-nums">{topSummary.todayCarbs}g</span>（{topSummary.peakLabel || (topSummary.isTrainingDay ? '訓練日' : '休息日')}）</span>
+                )}
+              </div>
+              {topSummary.streak != null && topSummary.streak >= 3 && (
+                <span className="text-xs font-bold text-amber-600 tabular-nums">連續 {topSummary.streak} 天</span>
+              )}
+            </div>
           )}
+
+          {/* 一鍵記今天體重（記完顯示數值＋改） */}
+          {hasWeight && <div className="[&>div]:mb-0"><QuickWeightInline onSubmit={onQuickWeight!} recordedWeight={todayWeight} /></div>}
         </div>
       )}
 
-      {/* 一鍵記今天體重（今天還沒量才出現） */}
-      {showQuickWeight && onQuickWeight && <QuickWeightInline onSubmit={onQuickWeight} recordedWeight={todayWeight} />}
+      <BonusCollapse defaultOpen={bonusDefaultOpen}>
+        {enabledSections.length > 0 && (
+          <div className="bg-white border border-slate-200 rounded-2xl p-5 mb-4">
+            {/* 一鍵記今天飲食達標（今天還沒記才出現） */}
+            {showQuickNutrition && onQuickNutrition && <QuickNutritionInline onSubmit={onQuickNutrition} />}
 
-      {/* 一鍵記今天飲食達標（今天還沒記才出現） */}
-      {showQuickNutrition && onQuickNutrition && <QuickNutritionInline onSubmit={onQuickNutrition} />}
+            {/* 一鍵補品 / 感受 / 訓練 */}
+            {showQuickSupplements && onQuickSupplements && <QuickSupplementInline onSubmit={onQuickSupplements} />}
+            {showQuickWellness && onQuickWellness && <QuickWellnessInline onSubmit={onQuickWellness} loggedEnergy={todayEnergyLevel} />}
+            {showQuickTraining && onQuickTraining && (
+              <QuickTrainingInline
+                onSubmit={onQuickTraining}
+                mainLift={todayMainLift}
+                lastWeight={lastMainLiftWeight}
+                onWeight={onQuickCompoundWeight}
+                loggedType={todayTrainingType}
+                loggedWeight={todayCompoundWeight}
+              />
+            )}
 
-      {/* 一鍵補品 / 感受 / 訓練（今天還沒記才出現）— 五項都能在首頁一下完成 */}
-      {showQuickSupplements && onQuickSupplements && <QuickSupplementInline onSubmit={onQuickSupplements} />}
-      {showQuickWellness && onQuickWellness && <QuickWellnessInline onSubmit={onQuickWellness} loggedEnergy={todayEnergyLevel} />}
-      {showQuickTraining && onQuickTraining && (
-        <QuickTrainingInline
-          onSubmit={onQuickTraining}
-          mainLift={todayMainLift}
-          lastWeight={lastMainLiftWeight}
-          onWeight={onQuickCompoundWeight}
-          loggedType={todayTrainingType}
-          loggedWeight={todayCompoundWeight}
-        />
-      )}
+            {/* 跳到明細的按鈕列（上面是「就地記」，這一列是「看明細」，加說明＋箭頭分開） */}
+            <p className="text-[11px] text-slate-400 text-right mb-1.5">點下面看明細 ↓</p>
+            <div className="flex gap-1.5">
+              {enabledSections.map(s => (
+                <button
+                  key={s.id}
+                  onClick={() => onNavigate(s.id)}
+                  className={`flex-1 flex flex-col items-center py-2 rounded-xl text-[11px] font-medium transition-all ${
+                    s.completed
+                      ? 'bg-emerald-50 border border-emerald-200 text-emerald-600'
+                      : 'bg-slate-50 border border-slate-200 text-slate-600 hover:bg-primary-50 hover:border-primary-300'
+                  }`}
+                >
+                  <span className="mb-0.5 h-5 flex items-center justify-center">{s.completed ? <Check size={16} className="text-emerald-600" /> : s.icon}</span>
+                  <span className="flex items-center gap-0.5">{s.label}<ChevronRight size={11} className="opacity-40" /></span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
-      {/* 進度條 ＋ 這一列要幹嘛
-          ⚠️ 2026-09-14：上面是「就地記」的表單（今天體重／今天感受如何／今天練了哪裡），
-          下面這一列是「跳到明細」的導覽，兩邊字一模一樣（體重／感受／訓練），
-          在畫面上讀起來像同一件事講兩次。加一行說明 + 每顆按鈕加箭頭，把兩者分開。 */}
-      <div className="flex items-center justify-between mb-1.5">
-        <span className="text-[11px] text-slate-400">
-          今天完成 <span className="tabular-nums">{completedCount}/{enabledSections.length}</span>
-        </span>
-        <span className="text-[11px] text-slate-400">點下面看明細 ↓</span>
-      </div>
-      <div className="flex gap-1 mb-3">
-        {enabledSections.map(s => (
-          <div
-            key={s.id}
-            className={`h-1.5 flex-1 rounded-full transition-colors ${s.completed ? 'bg-emerald-400' : 'bg-slate-200'}`}
-          />
-        ))}
-      </div>
-
-      {/* 按鈕列 */}
-      <div className="flex gap-1.5">
-        {enabledSections.map(s => (
-          <button
-            key={s.id}
-            onClick={() => onNavigate(s.id)}
-            className={`flex-1 flex flex-col items-center py-2 rounded-xl text-[11px] font-medium transition-all ${
-              s.completed
-                ? 'bg-emerald-50 border border-emerald-200 text-emerald-600'
-                : 'bg-slate-50 border border-slate-200 text-slate-600 hover:bg-primary-50 hover:border-primary-300'
-            }`}
-          >
-            <span className="mb-0.5 h-5 flex items-center justify-center">{s.completed ? <Check size={16} className="text-emerald-600" /> : s.icon}</span>
-            <span className="flex items-center gap-0.5">{s.label}<ChevronRight size={11} className="opacity-40" /></span>
-          </button>
-        ))}
-      </div>
-
-      {allDone && (
-        <p className="text-center text-xs text-emerald-600 font-medium mt-2">今天全部完成</p>
-      )}
-    </div>
+        {/* 頁面塞進來的加分內容（例：今日營養攝取卡） */}
+        {bonusSlot}
+      </BonusCollapse>
+    </>
   )
 }
