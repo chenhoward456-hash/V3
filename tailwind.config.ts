@@ -43,7 +43,17 @@ const config: Config = {
           primary: '#2D3748',
           secondary: '#4A5568',
           muted: '#718096',
+          // 2026-11-30 學員端弱字（白底 5.45:1），取代 text-gray-400 → class `text-text-3`
+          3: '#5B6B7F',
         },
+        // ── 2026-11-30 學員端訓練／飲食改版 token（見 DESIGN.md Decisions Log）──
+        ink: { 900: '#0E1A22', 800: '#172026', 700: '#263138', 600: '#39434A' },
+        'on-ink': { DEFAULT: '#F1F5F9', muted: '#AEBBC6', accent: '#C9DCEB' },
+        page: '#F5F6F7',
+        ok: { DEFAULT: '#047857', bg: '#ECFDF5', dot: '#10B981' },
+        warn: { DEFAULT: '#B45309', bg: '#FFFBEB' },
+        bad: { DEFAULT: '#BE123C', bg: '#FFF1F2' },
+        macro: { p: '#1E4A73', c: '#3D6E9E', f: '#8A9AAE', track: '#E9EEF3' },
         border: {
           DEFAULT: '#E8E5E0',
           subtle: '#F3F1ED',

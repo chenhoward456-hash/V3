@@ -62,7 +62,7 @@ export default function NutritionStrategyCard({
 
         <div className="space-y-1.5 mb-3">
           <div className="flex items-start gap-1.5">
-            <span className="text-slate-400 text-xs shrink-0 mt-0.5">&#10003;</span>
+            <span className="text-text-3 text-xs shrink-0 mt-0.5">&#10003;</span>
             <span className="text-xs text-gray-600">系統已計算你的 TDEE 和巨量營養素</span>
           </div>
         </div>
@@ -70,9 +70,9 @@ export default function NutritionStrategyCard({
         {/* Locked features section */}
         <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 mb-3">
           <div className="flex items-start gap-2">
-            <Lock size={14} className="text-slate-400 shrink-0 mt-0.5" />
+            <Lock size={14} className="text-text-3 shrink-0 mt-0.5" />
             <div>
-              <p className="text-[11px] text-gray-500 leading-relaxed">
+              <p className="text-xs text-gray-500 leading-relaxed">
                 碳循環自動排程、血檢飲食調整、基因保護機制 — 升級自主管理方案解鎖
               </p>
             </div>
@@ -138,7 +138,7 @@ export default function NutritionStrategyCard({
         <div className="space-y-1.5 mb-2">
           {strategies.map((s) => (
             <div key={s.key} className="flex items-start gap-1.5">
-              <span className="text-slate-400 text-xs shrink-0 mt-0.5">&#10003;</span>
+              <span className="text-text-3 text-xs shrink-0 mt-0.5">&#10003;</span>
               <span className="text-xs text-gray-700">{s.text}</span>
             </div>
           ))}
@@ -148,10 +148,10 @@ export default function NutritionStrategyCard({
       {/* Lab-based modifiers */}
       {hasLabModifiers && (
         <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 mt-2.5">
-          <p className="text-[11px] font-semibold text-slate-900 mb-1.5">根據你的血檢：</p>
+          <p className="text-xs font-semibold text-slate-900 mb-1.5">根據你的血檢：</p>
           <div className="space-y-1">
             {labMacroModifiers!.map((mod, i) => (
-              <p key={i} className="text-[11px] text-slate-600 leading-relaxed">
+              <p key={i} className="text-xs text-slate-600 leading-relaxed">
                 {mod.reason}
               </p>
             ))}
@@ -162,7 +162,7 @@ export default function NutritionStrategyCard({
       {/* Collapsible details */}
       <button
         onClick={() => setShowDetails(!showDetails)}
-        className="flex items-center justify-center gap-1.5 w-full mt-3 py-1.5 text-[11px] text-slate-600 hover:text-slate-900 transition-colors"
+        className="flex items-center justify-center gap-1.5 w-full mt-3 py-1.5 text-xs text-slate-600 hover:text-slate-900 transition-colors"
       >
         <span>{showDetails ? '收合分析依據' : '查看完整分析依據'}</span>
         <ChevronDown size={12} className={`transition-transform ${showDetails ? 'rotate-180' : ''}`} />
@@ -170,7 +170,7 @@ export default function NutritionStrategyCard({
 
       {showDetails && (
         <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 mt-1.5 space-y-2">
-          <div className="space-y-1.5 text-[11px] text-gray-600 leading-relaxed">
+          <div className="space-y-1.5 text-xs text-gray-600 leading-relaxed">
             {client.goal_type && (
               <p>
                 <span className="font-medium text-gray-700">目標：</span>

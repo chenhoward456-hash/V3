@@ -161,14 +161,14 @@ export default function NutritionTrend({
           const tgt = targets[k]
           return (
             <div key={k} className="bg-slate-50 rounded-xl p-3 text-center">
-              <p className="text-[11px] text-gray-500 mb-0.5">日均{cfg.label}</p>
+              <p className="text-xs text-gray-500 mb-0.5">日均{cfg.label}</p>
               <p className="text-lg font-bold text-gray-900 tabular-nums">
-                {avg != null ? avg : '--'}<span className="text-xs font-normal text-gray-400"> {cfg.unit}</span>
+                {avg != null ? avg : '--'}<span className="text-xs font-normal text-text-3"> {cfg.unit}</span>
               </p>
               {tgt ? (
-                <p className="text-[11px] text-gray-400 tabular-nums">目標 {tgt}{cfg.unit === 'kcal' ? '' : cfg.unit}</p>
+                <p className="text-xs text-text-3 tabular-nums">目標 {tgt}{cfg.unit === 'kcal' ? '' : cfg.unit}</p>
               ) : (
-                <p className="text-[11px] text-gray-400 tabular-nums">{days} 天記錄</p>
+                <p className="text-xs text-text-3 tabular-nums">{days} 天記錄</p>
               )}
             </div>
           )
@@ -195,7 +195,7 @@ export default function NutritionTrend({
       {/* 目標線圖例（含數值，避免圖內 label 被右緣裁切） */}
       {activeTarget ? (
         <div className="flex justify-end mb-1">
-          <span className="flex items-center gap-1.5 text-[11px] text-gray-400">
+          <span className="flex items-center gap-1.5 text-xs text-text-3">
             <span className="w-4 inline-block" style={{ borderTop: '1.5px dashed #f87171' }} />
             目標 {activeTarget}{activeCfg.unit === 'kcal' ? ' kcal' : activeCfg.unit}
           </span>
@@ -235,7 +235,7 @@ export default function NutritionTrend({
           </ResponsiveContainer>
         )}
       </div>
-      <p className="text-[11px] text-gray-400 mt-2 text-center">
+      <p className="text-xs text-text-3 mt-2 text-center">
         灰色斷點＝當天沒記錄；日均只計算有記錄的日子
       </p>
     </div>

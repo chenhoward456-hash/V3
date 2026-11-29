@@ -11,6 +11,8 @@ interface CollapsibleSectionProps {
   summaryLine?: string
   isToday: boolean
   defaultOpen?: boolean
+  /** true 時強制展開（例：課表卡按「開始訓練」，記組畫面在這個區塊裡） */
+  forceOpen?: boolean
   children: React.ReactNode
 }
 
@@ -22,6 +24,7 @@ export default function CollapsibleSection({
   summaryLine,
   isToday,
   defaultOpen,
+  forceOpen,
   children,
 }: CollapsibleSectionProps) {
   // Auto-collapse completed sections only when viewing today
@@ -36,6 +39,10 @@ export default function CollapsibleSection({
       setIsOpen(false)
     }
   }, [isCompleted, isToday, defaultOpen])
+
+  useEffect(() => {
+    if (forceOpen) setIsOpen(true)
+  }, [forceOpen])
 
   // Past dates: always expanded, no collapse behavior
   useEffect(() => {
@@ -65,8 +72,8 @@ export default function CollapsibleSection({
   // 延後掛載：折疊區塊首屏不渲染 children（重元件不 mount），第一次展開後才掛、之後保留。
   // 這是首屏提速關鍵——已完成日體重/飲食/補品/感受/訓練預設折疊，原本全在首屏 mount。
   const hasOpenedRef = useRef(false)
-  if (isOpen) hasOpenedRef.current = true
-  const shouldRenderChildren = isOpen || hasOpenedRef.current
+  if (isOpen || forceOpen) hasOpenedRef.current = true
+  const shouldRenderChildren = isOpen || !!forceOpen || hasOpenedRef.current
 
   return (
     <div id={id} className="scroll-mt-4 mb-3">
@@ -87,7 +94,7 @@ export default function CollapsibleSection({
           )}
           <ChevronDown
             size={16}
-            className={`text-gray-400 transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`}
+            className={`text-text-3 transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`}
           />
         </button>
       )}

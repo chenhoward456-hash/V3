@@ -1,15 +1,28 @@
 'use client'
 
 import { useState, useEffect, useMemo, useRef } from 'react'
-import { Copy, Trash2 } from 'lucide-react'
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts'
 import { useMeasuredContainer } from '@/hooks/useMeasuredContainer'
 import { TRAINING_TYPES, isWeightTraining } from './types'
 import { getLocalDateStr } from '@/lib/date-utils'
 import { useToast } from '@/components/ui/Toast'
-import { getCycleState } from '@/lib/periodization'
-import { DEFAULT_COMPOUND_LIFT, compoundLiftOf, mainLiftOfPlanDay } from '@/lib/training-split'
-import { groupSetRows, expandSetRows } from '@/lib/training-set-rows'
+import { getCycleState, applyDeloadToDay } from '@/lib/periodization'
+import { DEFAULT_COMPOUND_LIFT, compoundLiftOf, mainLiftOfPlanDay, labelToTrainingType, splitDisplayLabel } from '@/lib/training-split'
+import {
+  type SessionSetRow,
+  type SessionExerciseMeta,
+  rowsFromSaved,
+  rowsFromPlan,
+  rowsFromLastSession,
+  sessionRowsToPayload,
+  bestE1rmByExercise,
+  formatPrescription,
+  readSessionDraft,
+  writeSessionDraft,
+  clearSessionDraft,
+} from '@/lib/workout-session'
+import SessionLogger from './workout/SessionLogger'
+import { useSessionDraftCount } from './workout/useSessionDraftCount'
 
 interface ModeReason {
   signal: string
@@ -65,9 +78,12 @@ interface TrainingLogProps {
   planDayOfWeek?: number | null  // 上方課表卡目前顯示的是課表哪一天（拉A/拉B 同類型，靠這個分辨）
   trainingPlan?: any
   tier?: string
+  /** 上方課表卡按「開始訓練」→ true；打開記組畫面後呼叫 onSessionRequestHandled */
+  openSessionRequest?: boolean
+  onSessionRequestHandled?: () => void
 }
 
-export default function TrainingLog({ todayTraining, trainingLogs, wellness, clientId, date, onMutate, carbsTrainingDay, carbsRestDay, simpleMode, todayPlanType, overrideType, planDayOfWeek, trainingPlan, tier }: TrainingLogProps) {
+export default function TrainingLog({ todayTraining, trainingLogs, wellness, clientId, date, onMutate, carbsTrainingDay, carbsRestDay, simpleMode, todayPlanType, overrideType, planDayOfWeek, trainingPlan, tier, openSessionRequest = false, onSessionRequestHandled }: TrainingLogProps) {
   const { ref: rpeChartRef, measured: rpeChartMeasured } = useMeasuredContainer()
   const today = date || getLocalDateStr()
   const [submitting, setSubmitting] = useState(false)
@@ -106,25 +122,23 @@ export default function TrainingLog({ todayTraining, trainingLogs, wellness, cli
     note: todayTraining?.note || ''
   })
 
-  // ===== 動作明細 =====
-  interface ExerciseSet {
-    exercise_name: string
-    muscle_group: string
-    set_number: number
-    num_sets: number | null  // 該重量做幾組（null = 編輯中暫時清空狀態）
-    weight: number | null
-    reps: number | null
-    rpe: number | null
-    is_main_lift: boolean
-  }
-  const [detailedSets, setDetailedSets] = useState<ExerciseSet[]>([])
-  const [showDetailedSets, setShowDetailedSets] = useState(false)
-  const [lastTypeSets, setLastTypeSets] = useState<ExerciseSet[]>([])
-  // 每個動作各自的上一次紀錄（不限同一天的分化）。key = 動作名稱
-  const [lastByExercise, setLastByExercise] = useState<Record<string, ExerciseSet>>({})
-  const [detailedLoaded, setDetailedLoaded] = useState(false)
-  // 目前已載入的組合（類型|課表哪一天|日期），換組合才重抓
+  // ===== 記組畫面 ②（一組一列）=====
+  // DB training_sets 本來就一組一列；畫面也一組一列，只有「勾了」的組會存。
+  const [sessionRows, setSessionRows] = useState<SessionSetRow[]>([])
+  const [sessionMeta, setSessionMeta] = useState<Record<string, SessionExerciseMeta>>({})
+  const [sessionOpen, setSessionOpen] = useState(false)
+  // ok 之前不准存檔：training-sets POST 是整天覆蓋，沒讀到今天已存的組就送 = 把它們刪掉
+  const [sessionLoadState, setSessionLoadState] = useState<'idle' | 'loading' | 'ok' | 'error'>('idle')
+  const [sessionStartedAt, setSessionStartedAt] = useState<number | null>(null)
+  // 學員動過（勾組／改數字）才寫草稿，避免「只是打開看」也跳「接著記」
+  const [sessionDirty, setSessionDirty] = useState(false)
+  const [bestE1rm, setBestE1rm] = useState<Record<string, number>>({})
+  // 上次同類型那天的逐組（送出後 toast 比訓練量用）
+  const [lastTypeRows, setLastTypeRows] = useState<Array<{ weight?: number | null; reps?: number | null }>>([])
+  const [reloadSeq, setReloadSeq] = useState(0)
+  // 目前已載入的組合（類型|課表哪一天|日期|重試次數），換組合才重抓
   const loadKeyRef = useRef('')
+  const draftDone = useSessionDraftCount(clientId, today)
 
   // 課表裡「現在要看的那一天」：上方課表卡有切分化就跟著切，沒切就用今天星期。
   // 用 dayOfWeek 而不是訓練類型——拉A / 拉B 同類型，只看類型會固定抓到排在前面的那天。
@@ -138,86 +152,136 @@ export default function TrainingLog({ todayTraining, trainingLogs, wellness, cli
     return trainingPlan.days.find((d: any) => d.dayOfWeek === dow) ?? null
   }, [trainingPlan, planDayOfWeek])
 
-  // 載入今日已存的動作明細 + 上次同類型
-  // 用 key（類型＋課表哪一天＋日期）擋重複請求，而不是用「載入過就不再載」的旗標。
+  // 課表那一天（減量週照課表卡同一套換算：主項 RPE 上限 6、組數 −2）
+  const sessionPlanDay = useMemo(
+    () => (selectedPlanDay && isPlannedDeloadWeek ? applyDeloadToDay(selectedPlanDay) : selectedPlanDay),
+    [selectedPlanDay, isPlannedDeloadWeek]
+  )
+
+  // 打開記組畫面：載入今天已存的組＋上次同類型＋每個動作的上一次，再疊上草稿
+  // 用 key（類型＋課表哪一天＋日期＋重試）擋重複請求，而不是用「載入過就不再載」的旗標。
   // 舊寫法有競態：非同步抓完之後，另一個「重置」effect 會把剛帶進來的清空 → 明細變空的。
   useEffect(() => {
-    if (!showDetailedSets || !form.training_type) return
+    if (!sessionOpen) return
     // key 要把「課表是哪一天」算進去：課表是非同步來的，第一次跑到這裡時
     // trainingPlan 可能還沒到（selectedPlanDay = null）。不放進 key 的話，
     // 課表到了之後 key 沒變 → 被下面那行擋掉 → 明細永遠空的。
-    const key = `${form.training_type}|${selectedPlanDay?.dayOfWeek ?? planDayOfWeek ?? ''}|${today}`
+    const key = `${form.training_type ?? ''}|${sessionPlanDay?.dayOfWeek ?? planDayOfWeek ?? ''}|${today}|${reloadSeq}`
     if (loadKeyRef.current === key) return
     loadKeyRef.current = key
-    setDetailedLoaded(true)
+    setSessionLoadState('loading')
+    const controller = new AbortController()
     const loadSets = async () => {
       try {
         const params = new URLSearchParams({ clientId, date: today })
         if (form.training_type) params.set('trainingType', form.training_type)
-        const res = await fetch(`/api/training-sets?${params}`)
-        if (!res.ok) return
+        const res = await fetch(`/api/training-sets?${params}`, { signal: controller.signal })
+        if (!res.ok) throw new Error('load failed')
         const data = await res.json()
-        // 從 DB 的多筆 rows 合併成表單列：同動作「連續且重量/次數/RPE 相同」才合併（稽核 D5：不再把金字塔組壓成第一組）
-        const groupSets = (rows: any[]): ExerciseSet[] => groupSetRows(rows)
-        const todaySets = groupSets(data.data?.sets || [])
-        const prevSets = groupSets(data.data?.lastSameType?.sets || [])
-        const byExercise: Record<string, ExerciseSet> = data.data?.lastByExercise || {}
+        const saved: any[] = data.data?.sets || []
+        const prevRows: any[] = data.data?.lastSameType?.sets || []
+        const byExercise: Record<string, any> = data.data?.lastByExercise || {}
+        const planExercises: any[] = sessionPlanDay?.exercises || []
+        const mainLift = mainLiftOfPlanDay(sessionPlanDay)
 
-        const planDay = selectedPlanDay
-
-        if (todaySets.length > 0) {
-          // ① 今天已經存過 → 照存的
-          setDetailedSets(todaySets)
-        } else if (planDay?.exercises?.length > 0) {
-          // ② 課表當骨架（動作與組數照課表），重量／次數用「這個動作自己的上一次」補
-          setDetailedSets(planDay.exercises.map((ex: any, i: number) => {
-            const setsMatch = ex.sets?.match(/(\d+)/)
-            const repsMatch = ex.reps?.match(/(\d+)/)
-            const prev = byExercise[ex.name]
-            return {
-              exercise_name: ex.name,
-              muscle_group: prev?.muscle_group || '',
-              set_number: i + 1,
-              num_sets: setsMatch ? parseInt(setsMatch[1]) : (prev?.num_sets ?? 3),
-              weight: prev?.weight ?? null,
-              reps: repsMatch ? parseInt(repsMatch[1]) : (prev?.reps ?? null),
-              rpe: null,
-              is_main_lift: i === 0,
-            }
-          }))
-        } else if (prevSets.length > 0) {
-          // ③ 沒課表才退回「上次同類型」
-          setDetailedSets(prevSets.map(s => ({ ...s, rpe: null })))
-        } else {
-          // 三個來源都是空的——多半是課表還在路上。解鎖 key，等資料到了再帶一次，
-          // 不然這次的空結果會把後面所有機會都鎖死。
-          loadKeyRef.current = ''
+        // 每個動作的處方與教練備註
+        const meta: Record<string, SessionExerciseMeta> = {}
+        for (const ex of planExercises) {
+          if (!ex?.name) continue
+          meta[ex.name.trim()] = { rx: formatPrescription(ex.sets, ex.reps), rpe: ex.rpe || null, note: ex.note?.trim() || null }
         }
 
-        setLastTypeSets(prevSets.map(s => ({ ...s, rpe: null })))
-        setLastByExercise(byExercise)
-      } catch { /* silent */ }
+        const draft = readSessionDraft(clientId, today)
+        let rows: SessionSetRow[]
+        if (draft && draft.rows.length > 0) {
+          // ⓪ 有草稿 → 接著記。草稿沒有、但 DB 今天已存的動作補在後面（存檔是整天覆蓋，不能漏）
+          const inDraft = new Set(draft.rows.map(r => r.exercise_name))
+          rows = [...draft.rows, ...rowsFromSaved(saved.filter(s => !inDraft.has(s.exercise_name)), prevRows, byExercise)]
+          Object.assign(meta, draft.meta)
+          setSessionStartedAt(draft.startedAt)
+          setSessionDirty(true)
+        } else if (saved.length > 0) {
+          // ① 今天已經存過 → 照存的（全部算已完成），課表上還沒做的動作接在後面
+          const savedNames = new Set(saved.map(s => s.exercise_name))
+          rows = [
+            ...rowsFromSaved(saved, prevRows, byExercise),
+            ...rowsFromPlan(planExercises.filter(ex => !savedNames.has(ex?.name?.trim())), mainLift, prevRows, byExercise),
+          ]
+        } else if (planExercises.length > 0) {
+          // ② 課表當骨架（動作與組數照課表），kg／次數先帶上次同位置那組
+          rows = rowsFromPlan(planExercises, mainLift, prevRows, byExercise)
+        } else {
+          // ③ 沒課表才退回「上次同類型」；都沒有就空白，學員自己加動作
+          rows = rowsFromLastSession(prevRows)
+        }
+
+        setSessionRows(rows)
+        setSessionMeta(meta)
+        setLastTypeRows(prevRows)
+        setSessionLoadState('ok')
+      } catch (err: any) {
+        if (err?.name === 'AbortError') return
+        loadKeyRef.current = ''
+        setSessionLoadState('error')
+      }
     }
     loadSets()
-  }, [showDetailedSets, form.training_type, planDayOfWeek, clientId, today, selectedPlanDay])
+    // PR 判斷用：近 120 天逐組（只讀；失敗就不標 PR）
+    fetch(`/api/training-sets-range?clientId=${encodeURIComponent(clientId)}&days=120`, { signal: controller.signal })
+      .then(r => (r.ok ? r.json() : null))
+      .then(json => { if (Array.isArray(json?.data)) setBestE1rm(bestE1rmByExercise(json.data, today)) })
+      .catch(() => { /* 靜默 */ })
+    return () => controller.abort()
+  }, [sessionOpen, form.training_type, planDayOfWeek, clientId, today, sessionPlanDay, reloadSeq])
 
-  const addExercise = (name: string = '', muscleGroup: string = '') => {
-    const nextSet = detailedSets.length > 0 ? Math.max(...detailedSets.map(s => s.set_number)) + 1 : 1
-    setDetailedSets(prev => [...prev, { exercise_name: name, muscle_group: muscleGroup, set_number: nextSet, num_sets: 3, weight: null, reps: null, rpe: null, is_main_lift: false }])
+  // 草稿：學員動過才寫（每次勾組／改數字）
+  useEffect(() => {
+    if (!sessionDirty || sessionLoadState !== 'ok') return
+    writeSessionDraft(clientId, {
+      v: 1,
+      date: today,
+      trainingType: form.training_type,
+      planDow: sessionPlanDay?.dayOfWeek ?? planDayOfWeek ?? null,
+      startedAt: sessionStartedAt ?? Date.now(),
+      updatedAt: Date.now(),
+      rows: sessionRows,
+      meta: sessionMeta,
+    })
+  }, [sessionRows, sessionDirty, sessionLoadState, clientId, today, form.training_type, sessionPlanDay, planDayOfWeek, sessionStartedAt, sessionMeta])
+
+  const openSession = () => {
+    // 沒選類型時，用課表那一天推（記組存檔要有 training_type）
+    if (!form.training_type && selectedPlanDay) {
+      const t = labelToTrainingType(selectedPlanDay.label)
+      if (t) setForm(prev => ({ ...prev, training_type: t }))
+    }
+    setShowTrainingAdvanced(true)
+    setSessionStartedAt(prev => prev ?? Date.now())
+    setSessionOpen(true)
   }
 
-  const updateSet = (index: number, field: keyof ExerciseSet, value: any) => {
-    setDetailedSets(prev => prev.map((s, i) => i === index ? { ...s, [field]: value } : s))
+  // 課表卡「開始訓練」→ 打開記組畫面
+  useEffect(() => {
+    if (!openSessionRequest) return
+    openSession()
+    onSessionRequestHandled?.()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openSessionRequest])
+
+  const onSessionRowsChange = (rows: SessionSetRow[]) => {
+    setSessionRows(rows)
+    setSessionDirty(true)
   }
 
-  const removeSet = (index: number) => {
-    setDetailedSets(prev => prev.filter((_, i) => i !== index))
-  }
+  const sessionDoneCount = sessionRows.filter(r => r.done).length
 
-  const duplicateSet = (index: number) => {
-    const src = detailedSets[index]
-    setDetailedSets(prev => [...prev.slice(0, index + 1), { ...src, set_number: src.set_number + 1, num_sets: 4 }, ...prev.slice(index + 1)])
-  }
+  // 讀取中先畫的骨架：課表那天的動作＋處方（純顯示，不進 rows）
+  const sessionSkeleton = useMemo(
+    () => ((sessionPlanDay?.exercises || []) as any[])
+      .filter(ex => ex?.name?.trim())
+      .map(ex => ({ name: ex.name.trim(), rx: formatPrescription(ex.sets, ex.reps), rpe: ex.rpe || null })),
+    [sessionPlanDay]
+  )
 
   useEffect(() => {
     if (todayTraining) {
@@ -309,11 +373,12 @@ export default function TrainingLog({ todayTraining, trainingLogs, wellness, cli
     // 引擎有 fallback（duration 預設 45min、RPE 預設 6）
     setSubmitting(true)
     try {
-      // 從動作明細自動計算 sets（如果 form.sets 沒填）
-      const filledSets = detailedSets.filter(s => s.exercise_name.trim())
-      const autoSets = form.sets ?? (filledSets.length > 0
-        ? filledSets.reduce((sum, s) => sum + Math.max(1, s.num_sets || 1), 0)
-        : null)
+      // 逐組：只送勾了的組（含進畫面前已存的組），set_number 以動作為單位連續編號
+      const filledSets = sessionLoadState === 'ok' ? sessionRowsToPayload(sessionRows) : []
+      const autoSets = form.sets ?? (filledSets.length > 0 ? filledSets.length : null)
+      // 時長沒填、又是用記組畫面練的 → 用畫面開著的時間（10–180 分鐘才算，避免開著忘了關）
+      const sessionMinutes = sessionStartedAt && sessionDirty ? Math.round((Date.now() - sessionStartedAt) / 60000) : null
+      const autoDuration = form.duration ?? (sessionMinutes != null && sessionMinutes >= 10 && sessionMinutes <= 180 ? sessionMinutes : null)
 
       const response = await fetch('/api/training-logs', {
         method: 'POST',
@@ -321,7 +386,7 @@ export default function TrainingLog({ todayTraining, trainingLogs, wellness, cli
         body: JSON.stringify({
           clientId, date: today,
           training_type: form.training_type,
-          duration: isRest ? null : form.duration,
+          duration: isRest ? null : autoDuration,
           sets: isRest ? null : autoSets,
           rpe: isRest ? null : (form.rpe || null),
           compound_weight: isRest || isCardio ? null : (form.compound_weight || null),
@@ -345,13 +410,15 @@ export default function TrainingLog({ todayTraining, trainingLogs, wellness, cli
           body: JSON.stringify({
             clientId, date: today,
             // 稽核 D5：set_number 以動作為單位連續編號（同動作兩列時不再各自從 1 開始）
-            sets: expandSetRows(filledSets),
+            // ⚠️ 整天覆蓋：filledSets 含進畫面前已存的組
+            sets: filledSets,
           }),
         })
         if (!setsRes.ok) {
           const setsErr = await setsRes.json().catch(() => ({}))
           console.warn('training-sets save failed:', setsErr.error)
           // 主紀錄存了、逐組明細沒存 → 要讓學員知道，不然組數對帳和進步追蹤少一天沒人發現（稽核 P-03）
+          // 草稿留著，學員再按一次就好
           onMutate()
           showToast('訓練已記錄，但各組重量次數沒存進去，請再按一次儲存', 'error')
           return
@@ -359,9 +426,15 @@ export default function TrainingLog({ todayTraining, trainingLogs, wellness, cli
       }
 
       onMutate()
+      // 存檔成功 → 清草稿、收起記組畫面
+      if (filledSets.length > 0 || sessionDirty) {
+        clearSessionDraft(clientId, today)
+        setSessionDirty(false)
+        setSessionOpen(false)
+      }
 
       // ── 提交後回饋：進步提示 ──
-      const tonnage = filledSets.reduce((sum, s) => sum + (s.weight || 0) * (s.reps || 0) * (s.num_sets || 1), 0)
+      const tonnage = filledSets.reduce((sum, s) => sum + (s.weight || 0) * (s.reps || 0), 0)
       const weekActiveDays = (trainingLogs || []).filter((l: any) => {
         const targetDate = new Date(today + 'T12:00:00')
         const dow = targetDate.getDay()
@@ -376,7 +449,7 @@ export default function TrainingLog({ todayTraining, trainingLogs, wellness, cli
       let progressMsg = ''
       if (tonnage > 0 && lastSameType) {
         // 取上次同類型的動作明細計算 tonnage
-        const prevTonnage = lastTypeSets.reduce((sum, s) => sum + (s.weight || 0) * (s.reps || 0) * (s.num_sets || 1), 0)
+        const prevTonnage = lastTypeRows.reduce((sum, s) => sum + (Number(s.weight) || 0) * (Number(s.reps) || 0), 0)
         if (prevTonnage > 0) {
           const diff = tonnage - prevTonnage
           const pct = Math.round((diff / prevTonnage) * 100)
@@ -575,7 +648,7 @@ export default function TrainingLog({ todayTraining, trainingLogs, wellness, cli
   }
 
   const scoreBar = (value: number | null, max: number = 5) => {
-    if (value == null) return <span className="text-gray-400 text-xs">--</span>
+    if (value == null) return <span className="text-text-3 text-xs">--</span>
     const pct = (value / max) * 100
     const color = value >= 4 ? 'bg-emerald-500' : value >= 3 ? 'bg-amber-400' : 'bg-rose-500'
     return (
@@ -604,13 +677,13 @@ export default function TrainingLog({ todayTraining, trainingLogs, wellness, cli
                   <span className={`inline-block w-2 h-2 rounded-full ${dot}`} />
                   {label}
                 </span>
-                <span className="text-xs text-gray-400">恢復分數 {readiness.recoveryScore}/100</span>
+                <span className="text-xs text-text-3">恢復分數 {readiness.recoveryScore}/100</span>
               </div>
               <p className="text-xs text-gray-500 leading-relaxed">{readiness.suggestion}</p>
               {readiness.reasons.length > 0 && (
                 <div className="mt-2 flex flex-wrap gap-1">
                   {readiness.reasons.map((r, i) => (
-                    <span key={i} className="text-[11px] text-gray-500 bg-gray-50 border border-gray-100 rounded px-1.5 py-0.5">{r}</span>
+                    <span key={i} className="text-xs text-gray-500 bg-gray-50 border border-gray-100 rounded px-1.5 py-0.5">{r}</span>
                   ))}
                 </div>
               )}
@@ -644,14 +717,14 @@ export default function TrainingLog({ todayTraining, trainingLogs, wellness, cli
 
               {/* 建議組數 */}
               <div className="flex flex-wrap gap-1 mb-2">
-                <span className="text-[11px] text-gray-600 bg-gray-50 border border-gray-100 rounded px-1.5 py-0.5">建議 {mode.suggestedSets}</span>
+                <span className="text-xs text-gray-600 bg-gray-50 border border-gray-100 rounded px-1.5 py-0.5">建議 {mode.suggestedSets}</span>
                 {mode.focusAreas.map((area, i) => (
-                  <span key={i} className="text-[11px] text-gray-600 bg-gray-50 border border-gray-100 rounded px-1.5 py-0.5">{area}</span>
+                  <span key={i} className="text-xs text-gray-600 bg-gray-50 border border-gray-100 rounded px-1.5 py-0.5">{area}</span>
                 ))}
               </div>
 
               {tier === 'self_managed' && (
-                <p className="text-[11px] text-primary-500 mb-2">
+                <p className="text-xs text-primary-500 mb-2">
                   <a href="/upgrade?from=self_managed&feature=personalized_sets" className="hover:underline">升級教練指導，獲得根據你的經驗、恢復和基因計算的個人化建議 →</a>
                 </p>
               )}
@@ -813,7 +886,7 @@ export default function TrainingLog({ todayTraining, trainingLogs, wellness, cli
 
         {(!simpleMode || showTrainingAdvanced) && !isRest && (
           <div>
-            <p className="text-sm font-medium text-gray-700 mb-2">RPE（自覺強度 1-10）{isCardio && <span className="text-gray-400 font-normal">（選填）</span>}</p>
+            <p className="text-sm font-medium text-gray-700 mb-2">RPE（自覺強度 1-10）{isCardio && <span className="text-text-3 font-normal">（選填）</span>}</p>
             <div className="space-y-2">
               <div className="flex gap-2">
                 {[1, 2, 3, 4, 5].map(score => (
@@ -849,8 +922,8 @@ export default function TrainingLog({ todayTraining, trainingLogs, wellness, cli
           </div>
         )}
 
-        {/* 主項重量追蹤（展開動作明細時隱藏，避免重複填） */}
-        {(!simpleMode || showTrainingAdvanced) && !isRest && !isCardio && compoundLiftName && !showDetailedSets && (
+        {/* 主項重量追蹤（已用記組畫面逐組記時隱藏，避免重複填） */}
+        {(!simpleMode || showTrainingAdvanced) && !isRest && !isCardio && compoundLiftName && sessionDoneCount === 0 && (
           <div className="bg-white border border-slate-200 rounded-xl p-3">
             <p className="text-sm font-semibold text-gray-900 mb-2">主項：{compoundLiftName}</p>
             <div className="grid grid-cols-2 gap-3">
@@ -880,10 +953,10 @@ export default function TrainingLog({ todayTraining, trainingLogs, wellness, cli
             </div>
             {compoundHistory.length > 0 && (
               <div className="mt-2 pt-2 border-t border-gray-100">
-                <p className="text-[11px] text-gray-400 mb-1">最近紀錄</p>
+                <p className="text-xs text-text-3 mb-1">最近紀錄</p>
                 <div className="flex flex-wrap gap-x-3 gap-y-0.5">
                   {compoundHistory.map((h: any, i: number) => (
-                    <span key={i} className="text-[11px] text-gray-600">
+                    <span key={i} className="text-xs text-gray-600">
                       {h.date.slice(5)} <span className="font-medium">{h.compound_weight}kg×{h.compound_reps}</span>
                     </span>
                   ))}
@@ -893,142 +966,39 @@ export default function TrainingLog({ todayTraining, trainingLogs, wellness, cli
           </div>
         )}
 
-        {/* 動作明細（展開式） */}
+        {/* 逐組記錄：入口（記組畫面 ② 是全螢幕，存檔沿用下面同一個 handleSubmit 兩段寫入） */}
         {(!simpleMode || showTrainingAdvanced) && !isRest && !isCardio && (
           <div>
-            {!showDetailedSets ? (
-              <button
-                onClick={() => setShowDetailedSets(true)}
-                className="w-full py-3 bg-primary-50 border border-primary-200 rounded-xl text-sm font-medium text-primary-700 hover:bg-primary-100 transition-colors"
-              >
-                記錄每個動作（重量/次數/組數）
-              </button>
-            ) : (
-              <div className="bg-gray-50 border border-gray-200 rounded-xl p-3 space-y-2">
-                <div className="flex items-center justify-between mb-1">
-                  <p className="text-sm font-semibold text-gray-700">動作明細</p>
-                  <button onClick={() => setShowDetailedSets(false)} className="text-xs text-gray-400 hover:text-gray-600">收起</button>
-                </div>
-
-                {/* 上次紀錄提示 */}
-                {lastTypeSets.length > 0 && detailedSets.length === 0 && (
-                  <div className="bg-primary-50 border border-primary-200 rounded-lg p-2 mb-2">
-                    <p className="text-xs text-primary-700 mb-1">上次{form.training_type ? ` ${TRAINING_TYPES.find(t => t.value === form.training_type)?.label || form.training_type} ` : ''}紀錄：</p>
-                    <div className="space-y-0.5">
-                      {Array.from(new Set(lastTypeSets.map(s => s.exercise_name))).map(name => {
-                        const sets = lastTypeSets.filter(s => s.exercise_name === name)
-                        const first = sets[0]
-                        return (
-                          <p key={name} className="text-[11px] text-primary-600">
-                            {name}: {first.weight}kg x {first.reps} x {first.num_sets || 1}組
-                          </p>
-                        )
-                      })}
-                    </div>
-                    <button
-                      onClick={() => setDetailedSets(lastTypeSets.map((s, i) => ({ ...s, set_number: i + 1 })))}
-                      className="mt-1.5 text-xs font-medium text-primary-700 bg-primary-100 px-2.5 py-1 rounded-lg hover:bg-primary-200 transition-colors"
-                    >
-                      複製上次紀錄
-                    </button>
-                  </div>
-                )}
-
-                {/* 動作列表 */}
-                {detailedSets.map((set, i) => {
-                  // 「上次」照動作名稱找它自己的上一次，不綁 set_number、也不綁同一天的分化
-                  // （舊版用 set_number 比對，動作換位置就對不上；用同類型會抓到另一個拉日）
-                  const prevSame = lastByExercise[set.exercise_name]
-                    ?? lastTypeSets.find(s => s.exercise_name === set.exercise_name)
-                  return (
-                    <div key={i} className="bg-white rounded-lg p-2.5 border border-gray-100 space-y-1.5">
-                      <div className="flex items-center gap-2">
-                        <input
-                          type="text"
-                          value={set.exercise_name}
-                          onChange={(e) => updateSet(i, 'exercise_name', e.target.value)}
-                          className="flex-1 px-2 py-1.5 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-1 focus:ring-primary-400"
-                          placeholder="動作名稱"
-                        />
-                        <span className="text-xs text-gray-400 whitespace-nowrap">#{set.set_number}</span>
-                        <button onClick={() => duplicateSet(i)} className="p-1 text-gray-400 hover:text-primary-500" title="複製這組" aria-label="複製這組">
-                          <Copy className="w-3.5 h-3.5" />
-                        </button>
-                        <button onClick={() => removeSet(i)} className="p-1 text-gray-400 hover:text-rose-500" title="刪除" aria-label="刪除這組">
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                      <div className="grid grid-cols-3 gap-2">
-                        <div>
-                          <label className="text-[11px] text-gray-400 block">重量(kg)</label>
-                          <input
-                            type="number"
-                            inputMode="decimal"
-                            step="2.5"
-                            value={set.weight ?? ''}
-                            onChange={(e) => updateSet(i, 'weight', e.target.value ? Number(e.target.value) : null)}
-                            className="w-full px-2 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-1 focus:ring-primary-400"
-                            placeholder={prevSame?.weight ? String(prevSame.weight) : ''}
-                          />
-                        </div>
-                        <div>
-                          <label className="text-[11px] text-gray-400 block">次數</label>
-                          <input
-                            type="number"
-                            inputMode="numeric"
-                            value={set.reps ?? ''}
-                            onChange={(e) => updateSet(i, 'reps', e.target.value ? Number(e.target.value) : null)}
-                            className="w-full px-2 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-1 focus:ring-primary-400"
-                            placeholder={prevSame?.reps ? String(prevSame.reps) : ''}
-                          />
-                        </div>
-                        <div>
-                          <label className="text-[11px] text-gray-400 block">組數</label>
-                          <input
-                            type="number"
-                            inputMode="numeric"
-                            min="1"
-                            max="20"
-                            value={set.num_sets ?? ''}
-                            onChange={(e) => {
-                              const v = e.target.value
-                              // 允許暫時清空（編輯中），onBlur 時補回最低 1
-                              updateSet(i, 'num_sets', v === '' ? null : Number(v))
-                            }}
-                            onBlur={(e) => {
-                              const v = e.target.value
-                              // 失焦時：空值或 < 1 補回 1，> 20 截到 20
-                              if (v === '' || Number(v) < 1) updateSet(i, 'num_sets', 1)
-                              else if (Number(v) > 20) updateSet(i, 'num_sets', 20)
-                            }}
-                            className="w-full px-2 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-1 focus:ring-primary-400"
-                            placeholder="3"
-                          />
-                        </div>
-                      </div>
-                      {prevSame && (
-                        <p className="text-[11px] text-gray-400">上次：{prevSame.weight}kg x {prevSame.reps} x {prevSame.num_sets || 1}組</p>
-                      )}
-                    </div>
-                  )
-                })}
-
-                <button
-                  onClick={() => addExercise()}
-                  className="w-full py-2 border border-dashed border-gray-300 rounded-lg text-xs text-gray-500 hover:border-primary-400 hover:text-primary-600 transition-colors"
-                >
-                  + 新增動作
-                </button>
-
-                {/* Tonnage 摘要 */}
-                {detailedSets.some(s => s.weight && s.reps) && (
-                  <div className="bg-primary-50 rounded-lg px-3 py-2 text-xs text-primary-700">
-                    總訓練量：{Math.round(detailedSets.reduce((sum, s) => sum + (s.weight || 0) * (s.reps || 0) * (s.num_sets || 1), 0)).toLocaleString()} kg
-                  </div>
-                )}
-              </div>
+            {draftDone > 0 && !sessionOpen && (
+              <p className="text-[13px] text-slate-600 mb-1.5">有一場還沒存的訓練（已勾 {draftDone} 組），點下面接著記。</p>
             )}
+            <button
+              type="button"
+              onClick={openSession}
+              className="w-full min-h-[48px] py-3 bg-primary-50 border border-primary-200 rounded-xl text-sm font-semibold text-primary-700 hover:bg-primary-100 transition-colors"
+            >
+              {draftDone > 0 || sessionDoneCount > 0
+                ? `接著記每一組（已勾 ${Math.max(draftDone, sessionDoneCount)} 組）`
+                : '記錄每一組（重量／次數／RPE）'}
+            </button>
           </div>
+        )}
+
+        {sessionOpen && (
+          <SessionLogger
+            title={sessionPlanDay ? splitDisplayLabel(sessionPlanDay.label) || '今天的訓練' : (form.training_type ? getTypeLabel(form.training_type) : '今天的訓練')}
+            rows={sessionRows}
+            onRowsChange={onSessionRowsChange}
+            meta={sessionMeta}
+            startedAt={sessionStartedAt}
+            loadState={sessionLoadState === 'idle' ? 'loading' : sessionLoadState}
+            onRetryLoad={() => setReloadSeq(n => n + 1)}
+            skeleton={sessionSkeleton}
+            bestE1rm={bestE1rm}
+            submitting={submitting}
+            onClose={() => setSessionOpen(false)}
+            onFinish={handleSubmit}
+          />
         )}
 
         {(!simpleMode || showTrainingAdvanced) && (
@@ -1048,7 +1018,7 @@ export default function TrainingLog({ todayTraining, trainingLogs, wellness, cli
         {simpleMode && !showTrainingAdvanced && !isRest && (
           <button
             onClick={() => setShowTrainingAdvanced(true)}
-            className="w-full text-center text-xs text-gray-400 hover:text-gray-600 py-2 transition-colors"
+            className="w-full text-center text-xs text-text-3 hover:text-gray-600 py-2 transition-colors"
           >
             展開時長/組數/RPE ▾
           </button>
@@ -1078,7 +1048,7 @@ export default function TrainingLog({ todayTraining, trainingLogs, wellness, cli
                     ? log.training_type === 'rest'
                       ? 'bg-gray-100 text-gray-500'
                       : 'bg-primary-50 text-primary-700'
-                    : 'bg-gray-50 text-gray-400'
+                    : 'bg-gray-50 text-text-3'
                 }`}
               >
                 <div className="font-medium">{label}</div>
@@ -1146,14 +1116,14 @@ export default function TrainingLog({ todayTraining, trainingLogs, wellness, cli
                   .filter(t => t.avgNextEnergy != null)
                   .map(t => (
                     <div key={t.type} className="flex items-center gap-2">
-                      <span className="text-[11px] text-gray-500 w-12 text-right truncate">{t.label}</span>
+                      <span className="text-xs text-gray-500 w-12 text-right truncate">{t.label}</span>
                       <div className="flex-1 bg-gray-200 rounded-full h-2">
                         <div
                           className={`h-2 rounded-full transition-all ${(t.avgNextEnergy ?? 0) >= 4 ? 'bg-emerald-500' : (t.avgNextEnergy ?? 0) >= 3 ? 'bg-amber-400' : 'bg-rose-500'}`}
                           style={{ width: `${((t.avgNextEnergy ?? 0) / 5) * 100}%` }}
                         />
                       </div>
-                      <span className="text-[11px] text-gray-600 w-6">{t.avgNextEnergy?.toFixed(1)}</span>
+                      <span className="text-xs text-gray-600 w-6">{t.avgNextEnergy?.toFixed(1)}</span>
                     </div>
                   ))}
               </div>
@@ -1169,7 +1139,7 @@ export default function TrainingLog({ todayTraining, trainingLogs, wellness, cli
               className="w-full flex items-center justify-between text-sm font-medium text-gray-700"
             >
               <span>訓練洞察</span>
-              <span className="text-gray-400 text-xs">{showInsights ? '收起' : '展開'}</span>
+              <span className="text-text-3 text-xs">{showInsights ? '收起' : '展開'}</span>
             </button>
 
             {showInsights && (
@@ -1204,15 +1174,15 @@ export default function TrainingLog({ todayTraining, trainingLogs, wellness, cli
                         </div>
                         <div className="grid grid-cols-3 gap-2">
                           <div>
-                            <span className="text-[11px] text-gray-400">隔天睡眠</span>
+                            <span className="text-xs text-text-3">隔天睡眠</span>
                             {scoreBar(t.avgNextSleep)}
                           </div>
                           <div>
-                            <span className="text-[11px] text-gray-400">隔天精力</span>
+                            <span className="text-xs text-text-3">隔天精力</span>
                             {scoreBar(t.avgNextEnergy)}
                           </div>
                           <div>
-                            <span className="text-[11px] text-gray-400">隔天心情</span>
+                            <span className="text-xs text-text-3">隔天心情</span>
                             {scoreBar(t.avgNextMood)}
                           </div>
                         </div>

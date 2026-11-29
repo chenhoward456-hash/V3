@@ -1,27 +1,64 @@
 'use client'
 
-import { useState, useMemo, useEffect, Fragment } from 'react'
-import { ChevronDown } from 'lucide-react'
+import { useState, useMemo, useEffect } from 'react'
+import { Check, ChevronRight } from 'lucide-react'
 import type { TrainingPlan, TrainingPlanExercise } from '@/hooks/useClientData'
 import { getCycleState, applyDeloadToDay, getTaipeiDayOfWeek } from '@/lib/periodization'
-import { labelToTrainingType, splitDisplayLabel } from '@/lib/training-split'
+import { labelToTrainingType, splitDisplayLabel, mainLiftOfPlanDay } from '@/lib/training-split'
+import {
+  firstInt,
+  formatWeightReps,
+  formatPrescription,
+  estimateSessionMinutes,
+} from '@/lib/workout-session'
+import { useSessionDraftCount } from './workout/useSessionDraftCount'
 
 interface TodayWorkoutProps {
   trainingPlan: TrainingPlan
   todayTrainingType?: string | null  // 今天實際記錄的訓練類型（有記錄時覆蓋課表）
+  /** 這天（selectedDate）已有訓練紀錄 */
+  todayLogged?: boolean
+  /** 這天紀錄的組數（training_logs.sets，可能沒填） */
+  todayLoggedSets?: number | null
   onOverrideTypeChange?: (type: string | null) => void  // 手動切分化時通知父層同步記錄表單
   // 目前顯示的是課表裡哪一天（dayOfWeek）。同一個分化可能有兩天（拉A/拉B），
   // 只傳 type 沒辦法讓下方記錄表單分辨，所以要一起傳 dayOfWeek。
   onSelectedDayChange?: (dayOfWeek: number | null) => void
+  /** 學員碼（route 上的 clientId）。有給才去讀「上次 W×R」與準備度（都是 GET，只讀） */
+  clientId?: string
+  /** 目前看的日期（YYYY-MM-DD），「上次」以這天之前為準 */
+  date?: string
+  /** 按「開始訓練」：父層打開記組畫面 */
+  onStartSession?: () => void
 }
 
 const DAY_LABELS: Record<number, string> = {
   1: '週一', 2: '週二', 3: '週三', 4: '週四', 5: '週五', 6: '週六', 7: '週日',
 }
 
-export default function TodayWorkout({ trainingPlan, todayTrainingType, onOverrideTypeChange, onSelectedDayChange }: TodayWorkoutProps) {
+type LastByExercise = Record<string, { weight: number | null; reps: number | null; date: string }>
+type Readiness = {
+  recommendedIntensity: 'high' | 'moderate' | 'low' | 'rest'
+  recoveryScore: number | null
+  modeRecommendation?: { targetRpeRange?: [number, number] } | null
+}
+
+const READINESS_UI: Record<Readiness['recommendedIntensity'], { dot: string; label: string }> = {
+  high: { dot: 'bg-ok-dot', label: '狀態良好' },
+  moderate: { dot: 'bg-primary-400', label: '狀態一般' },
+  low: { dot: 'bg-amber-500', label: '恢復偏差' },
+  rest: { dot: 'bg-rose-500', label: '建議休息' },
+}
+
+export default function TodayWorkout({
+  trainingPlan, todayTrainingType, todayLogged = false, todayLoggedSets = null,
+  onOverrideTypeChange, onSelectedDayChange,
+  clientId, date, onStartSession,
+}: TodayWorkoutProps) {
+  // 進行中的記組草稿（localStorage）：有勾過組 → 按鈕改「接著記」
+  const draftDoneSets = useSessionDraftCount(clientId, date)
   const [showFullPlan, setShowFullPlan] = useState(false)
-  // 手動切換的分化（null = 沿用預設）。點課表卡上方的分化 chip 才會設值。
+  // 手動切換的分化（null = 沿用預設）。點分化 chip 才會設值。
   const [overrideDow, setOverrideDow] = useState<number | null>(null)
 
   const todayDow = useMemo(() => getTaipeiDayOfWeek(), [])
@@ -47,9 +84,7 @@ export default function TodayWorkout({ trainingPlan, todayTrainingType, onOverri
 
   const hasScheduledToday = trainingDays.some(d => d.dayOfWeek === todayDow)
 
-  // 同一個分化排兩天時（拉A 背厚度 / 拉B 背寬度），兩個 chip 都只顯示「拉」→ 使用者
-  // 分不出自己切到哪一天，切換後的標題也是「目前顯示 拉（今天原定：拉）」。
-  // 有重複的類型才補上星期當識別；只排一天的維持原本簡潔顯示。
+  // 同一個分化排兩天時（拉A / 拉B），只顯示「拉」分不出切到哪一天 → 有重複的類型才補星期。
   const duplicatedTypes = useMemo(() => {
     const count: Record<string, number> = {}
     for (const d of trainingDays) {
@@ -82,17 +117,18 @@ export default function TodayWorkout({ trainingPlan, todayTrainingType, onOverri
 
   // 今天已記錄為「休息」且沒手動切分化 → 顯示休息
   const isActualRest = todayTrainingType === 'rest' && overrideDow == null
-  const showPlan = todayPlan && !isActualRest
+  const showPlan = !!todayPlan && !isActualRest
+  // 這天已記過訓練（不是休息）→ 主卡標「今天已記錄 ✓」、按鈕改「查看／補記」
+  const hasLoggedSession = todayLogged && !!todayTrainingType && todayTrainingType !== 'rest'
 
   // 顯示的分化 ≠ 今天星期原定 → 提示（不管是自動跟記錄還是手動切）
   const isSwitched = effectiveDow != null && effectiveDow !== todayDow
   const scheduledDay = trainingDays.find(d => d.dayOfWeek === todayDow)
   const scheduledLabel = scheduledDay ? dayLabelOf(scheduledDay) : '休息'
-  // 清掉手動切換後會回到的預設分化（記錄優先，否則星期）
   const defaultDay = defaultDow != null ? trainingDays.find(d => d.dayOfWeek === defaultDow) : null
   const defaultLabel = defaultDay ? dayLabelOf(defaultDay) : '休息'
 
-  // 手動切分化 → 通知父層把下方「記錄動作明細」的訓練類型也預選好（沒切=null，父層沿用預設）
+  // 手動切分化 → 通知父層把下方記錄的訓練類型也預選好（沒切=null，父層沿用預設）
   useEffect(() => {
     if (!onOverrideTypeChange) return
     const day = overrideDow != null ? trainingDays.find(d => d.dayOfWeek === overrideDow) : null
@@ -104,81 +140,173 @@ export default function TodayWorkout({ trainingPlan, todayTrainingType, onOverri
     onSelectedDayChange?.(effectiveDow)
   }, [effectiveDow, onSelectedDayChange])
 
+  // ── 只讀資料：每個動作「上次」、上次同類型總量、準備度（全部 GET） ──
+  const planType = todayPlan ? labelToTrainingType(todayPlan.label) : null
+  const [lastByExercise, setLastByExercise] = useState<LastByExercise>({})
+  const [lastSameType, setLastSameType] = useState<{ date: string; tonnage: number } | null>(null)
+  useEffect(() => {
+    if (!clientId || !date) return
+    const controller = new AbortController()
+    const params = new URLSearchParams({ clientId, date })
+    if (planType) params.set('trainingType', planType)
+    fetch(`/api/training-sets?${params}`, { signal: controller.signal })
+      .then(r => (r.ok ? r.json() : null))
+      .then(json => {
+        if (!json?.data) return
+        setLastByExercise(json.data.lastByExercise || {})
+        const prev = json.data.lastSameType
+        if (prev?.date && Array.isArray(prev.sets)) {
+          const tonnage = prev.sets.reduce(
+            (sum: number, s: { weight?: number | null; reps?: number | null }) => sum + (Number(s.weight) || 0) * (Number(s.reps) || 0),
+            0
+          )
+          setLastSameType({ date: prev.date, tonnage })
+        } else {
+          setLastSameType(null)
+        }
+      })
+      .catch(() => { /* 靜默：拿不到就不顯示「上次」 */ })
+    return () => controller.abort()
+  }, [clientId, date, planType])
+
+  const [readiness, setReadiness] = useState<Readiness | null>(null)
+  useEffect(() => {
+    if (!clientId) return
+    const controller = new AbortController()
+    fetch(`/api/training-readiness?clientId=${encodeURIComponent(clientId)}`, { signal: controller.signal })
+      .then(r => (r.ok ? r.json() : null))
+      .then(json => { if (json) setReadiness(json) })
+      .catch(() => { /* 靜默 */ })
+    return () => controller.abort()
+  }, [clientId])
+
+  const exercises = (todayPlan?.exercises ?? []) as Array<TrainingPlanExercise & {
+    deloadAdjusted?: boolean
+    originalSets?: string
+    originalRpe?: string
+  }>
+  const totalSets = exercises.reduce((sum, ex) => sum + (firstInt(ex.sets) ?? 0), 0)
+  const minutes = estimateSessionMinutes(totalSets)
+  const mainLift = mainLiftOfPlanDay(todayPlan)
+  const readinessUi = readiness?.recommendedIntensity ? READINESS_UI[readiness.recommendedIntensity] : null
+  const rpeRange = readiness?.modeRecommendation?.targetRpeRange
+  const daysSinceLast = (() => {
+    if (!lastSameType?.date || !date) return null
+    const a = new Date(lastSameType.date + 'T12:00:00').getTime()
+    const b = new Date(date + 'T12:00:00').getTime()
+    return Math.round((b - a) / 86400000)
+  })()
+
   return (
-    <div className="student-workout-panel bg-white border border-slate-200 rounded-2xl p-5 mb-3">
-      {/* Header */}
-      <div className="student-workout-header flex items-center justify-between mb-3">
-        <div className="flex items-center gap-2">
-          <div>
-            <h3 className="text-sm font-bold text-gray-900">
-              {isActualRest
-                ? '今天休息'
-                : showPlan
-                ? `今日訓練 — ${dayLabelOf(todayPlan)}`
-                : '今天是休息日'}
-            </h3>
-            {isActualRest && (
-              <p className="text-[11px] text-gray-400 mt-0.5">原定：{scheduledLabel}</p>
-            )}
-            {!isActualRest && isSwitched && (
-              <p className="text-[11px] text-primary-600 mt-0.5">
-                目前顯示 {dayLabelOf(todayPlan)}（今天原定：{scheduledLabel}）
-              </p>
-            )}
-            {trainingPlan.name && (
-              <p className="text-[11px] text-gray-400 mt-0.5">{trainingPlan.name}</p>
-            )}
-            {cycle && !cycle.ended && (
-              <p className="text-[11px] text-gray-400 mt-0.5">
-                第 {cycle.week} 週 / 共 {cycle.totalWeeks} 週
-                {cycle.blockLabel && <> · {cycle.blockLabel}</>}
-                {cycle.isDeloadWeek && (
-                  <span className="ml-1.5 inline-block px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-medium align-middle">
-                    本週減量週
+    <div className="mb-3">
+      {/* ── 墨色主卡：今天的課表 ── */}
+      <section aria-label="今天的課表" className="bg-ink-900 text-on-ink rounded-[20px] p-5">
+        <div className="flex justify-between gap-3 text-[13px] text-on-ink-muted">
+          <span>{isSwitched && showPlan ? '換練的課表' : '今天的課表'}</span>
+          {cycle && !cycle.ended && (
+            <span className="text-right tabular-nums">
+              第 {cycle.week} 週 / {cycle.totalWeeks}{cycle.blockLabel ? ` · ${cycle.blockLabel}` : ''}
+            </span>
+          )}
+          {cycle?.ended && <span className="text-right">週期已結束，等教練排下一塊</span>}
+          {!cycle && <span>{DAY_LABELS[todayDow]}</span>}
+        </div>
+
+        <h2 className="text-[30px] font-extrabold tracking-[-0.04em] leading-tight mt-1.5 mb-0.5 text-on-ink">
+          {isActualRest ? '今天休息' : showPlan ? dayLabelOf(todayPlan) : '今天是休息日'}
+        </h2>
+        <p className="text-sm text-on-ink-muted">
+          {isActualRest
+            ? `原定：${scheduledLabel}。想練的話，下面點一個分化。`
+            : showPlan
+            ? (isSwitched ? `今天原定：${scheduledLabel}。` : '教練排的。今天想換，下面點一下就好。')
+            : '今天原定休息。想練別的？點下面的分化就會跳出對應動作。'}
+        </p>
+
+        {showPlan && cycle?.isDeloadWeek && (
+          <p className="mt-2 text-[13px] text-on-ink-accent">
+            本週減量週：主項已自動換算（RPE 上限 6、組數 −2），附屬照舊。
+          </p>
+        )}
+
+        {showPlan && (
+          <>
+            <div className="flex mt-[18px] mb-4 border-y border-ink-600">
+              {[
+                { v: String(exercises.length), l: '動作' },
+                { v: String(totalSets || '—'), l: '組' },
+                { v: minutes ? `~${minutes}` : '—', l: '分鐘' },
+              ].map((s, i) => (
+                <div key={s.l} className={`flex-1 py-3 ${i > 0 ? 'border-l border-ink-600 pl-3.5' : ''}`}>
+                  <b className="block text-2xl font-extrabold tracking-tight tabular-nums">{s.v}</b>
+                  <span className="text-xs text-on-ink-muted">{s.l}</span>
+                </div>
+              ))}
+            </div>
+
+            {readinessUi && (
+              <div className="flex items-center gap-2 text-sm mb-4">
+                <span className={`inline-block w-2 h-2 rounded-full ${readinessUi.dot}`} aria-hidden="true" />
+                <span>準備度：{readinessUi.label}</span>
+                {rpeRange && (
+                  <span className="ml-auto text-[13px] text-on-ink-accent border border-ink-600 rounded-full px-2.5 py-0.5 tabular-nums">
+                    主項 RPE {rpeRange[0]}–{rpeRange[1]}
                   </span>
                 )}
-              </p>
+              </div>
             )}
-            {cycle?.ended && (
-              <p className="text-[11px] text-gray-400 mt-0.5">
-                週期已結束（共 {cycle.totalWeeks} 週），等教練排下一塊
-                {cycle.blockLabel && <> · {cycle.blockLabel}</>}
-              </p>
-            )}
-          </div>
-        </div>
-        <span className="text-xs text-gray-400">{DAY_LABELS[todayDow]}</span>
-      </div>
 
-      {/* 分化切換：今天不照課表練？點一下就跳對應動作 */}
+            {onStartSession && hasLoggedSession && draftDoneSets === 0 && (
+              <p className="flex items-center gap-1.5 text-sm font-semibold mb-2.5" role="status">
+                <Check size={16} strokeWidth={3} aria-hidden="true" />
+                今天已記錄{todayLoggedSets && todayLoggedSets > 0 ? ` · ${todayLoggedSets} 組` : ''}
+              </p>
+            )}
+            {onStartSession && (
+              <button
+                type="button"
+                onClick={onStartSession}
+                className="w-full h-[54px] rounded-[14px] bg-white text-primary-700 font-bold text-[17px] flex items-center justify-center gap-1.5 active:bg-primary-50"
+              >
+                {draftDoneSets > 0
+                  ? `接著記（已完成 ${draftDoneSets} 組）`
+                  : hasLoggedSession ? '查看／補記這一場' : '開始訓練'}
+                <ChevronRight size={20} aria-hidden="true" />
+              </button>
+            )}
+          </>
+        )}
+      </section>
+
+      {/* ── 分化切換 chip ── */}
       {trainingDays.length > 0 && (
-        <div className="mb-3">
-          <div className="flex flex-wrap gap-1.5">
+        <div className="mt-4">
+          <div className="flex gap-2 overflow-x-auto pb-1 -mx-1 px-1">
             {trainingDays.map(d => {
-              const active = d.dayOfWeek === effectiveDow
+              const active = d.dayOfWeek === effectiveDow && !isActualRest
               const isScheduled = d.dayOfWeek === todayDow
               return (
                 <button
                   key={d.dayOfWeek}
+                  type="button"
                   onClick={() => setOverrideDow(d.dayOfWeek)}
-                  className={`px-2.5 py-1 rounded-full text-[11px] font-medium transition-colors ${
+                  aria-pressed={active}
+                  className={`shrink-0 h-8 px-3 rounded-full text-[13px] font-medium whitespace-nowrap border transition-colors ${
                     active
-                      ? 'bg-primary-600 text-white'
-                      : 'bg-slate-100 text-gray-600 hover:bg-slate-200'
+                      ? 'bg-primary-600 border-primary-600 text-white'
+                      : 'bg-white border-slate-200 text-slate-600'
                   }`}
                 >
-                  {dayLabelOf(d, true)}
-                  {isScheduled && (
-                    <span className={active ? 'ml-1 text-primary-100' : 'ml-1 text-primary-500'}>·今天</span>
-                  )}
+                  {dayLabelOf(d)}{isScheduled ? ' · 今天' : ''}
                 </button>
               )
             })}
           </div>
           {overrideDow != null && overrideDow !== defaultDow && (
             <button
+              type="button"
               onClick={() => setOverrideDow(null)}
-              className="mt-1.5 text-[11px] text-gray-400 hover:text-gray-600 transition-colors"
+              className="mt-1 min-h-[32px] text-[13px] text-primary-600"
             >
               回預設（{defaultLabel}）
             </button>
@@ -186,139 +314,94 @@ export default function TodayWorkout({ trainingPlan, todayTrainingType, onOverri
         </div>
       )}
 
-      {/* 減量週說明（中性小字，不搶版面） */}
-      {showPlan && cycle?.isDeloadWeek && (
-        <p className="text-[11px] text-gray-500 mb-2">
-          本週是課表排定的減量週：主項已自動換算（RPE 上限 6、組數 −2），附屬動作照舊。
-        </p>
-      )}
+      {/* ── 今天要做的 ── */}
+      <div className="flex justify-between items-baseline mt-[22px] mb-2.5 mx-1">
+        <h3 className="text-[17px] font-bold text-slate-900">{showPlan ? '今天要做的' : '週課表'}</h3>
+        <button
+          type="button"
+          onClick={() => setShowFullPlan(v => !v)}
+          aria-expanded={showFullPlan}
+          className="text-sm font-medium text-primary-600 min-h-[32px]"
+        >
+          {showFullPlan ? '收起整週課表' : '整週課表 ›'}
+        </button>
+      </div>
 
-      {/* Today's exercises or rest day */}
-      {showPlan ? (
-        <div className="bg-slate-50 rounded-xl overflow-hidden">
-          <table className="w-full text-xs">
-            <thead>
-              <tr className="border-b border-slate-200 text-gray-500">
-                <th className="text-left py-2 px-3 font-medium">動作</th>
-                <th className="text-center py-2 px-2 font-medium">組x次</th>
-                <th className="text-center py-2 px-2 font-medium">RPE</th>
-              </tr>
-            </thead>
-            <tbody>
-              {todayPlan.exercises.map((rawEx, i) => {
-                const ex = rawEx as TrainingPlanExercise & {
-                  deloadAdjusted?: boolean
-                  originalSets?: string
-                  originalRpe?: string
-                }
-                const hasNote = !!(ex.note && ex.note.trim())
-                return (
-                <Fragment key={i}>
-                <tr className={hasNote ? '' : 'border-b border-slate-200 last:border-b-0'}>
-                  <td className={`px-3 font-medium text-gray-800 ${hasNote ? 'pt-2 pb-1' : 'py-2'}`}>{ex.name}</td>
-                  <td className={`px-2 text-center align-top text-gray-600 tabular-nums ${hasNote ? 'pt-2 pb-1' : 'py-2'}`}>
-                    {ex.originalSets && (
-                      <span className="line-through text-gray-300 mr-1">{ex.originalSets}</span>
-                    )}
-                    {ex.sets && ex.reps ? `${ex.sets}x${ex.reps}` : ex.sets || ex.reps || '-'}
-                  </td>
-                  <td className={`px-2 text-center align-top ${hasNote ? 'pt-2 pb-1' : 'py-2'}`}>
-                    {ex.originalRpe && (
-                      <span className="line-through text-gray-300 text-[11px] mr-1 tabular-nums">{ex.originalRpe}</span>
-                    )}
-                    {ex.rpe ? (
-                      <span className={`inline-block px-1.5 py-0.5 rounded text-[11px] font-medium tabular-nums ${
-                        Number(ex.rpe) >= 9 ? 'bg-rose-100 text-rose-700' :
-                        Number(ex.rpe) >= 7 ? 'bg-amber-100 text-amber-700' :
-                        'bg-emerald-100 text-emerald-700'
-                      }`}>
-                        {ex.rpe}
-                      </span>
-                    ) : (
-                      <span className="text-gray-300">-</span>
-                    )}
-                  </td>
-                </tr>
-                {/* 備註獨立一列（colSpan 全寬、不截字、可換行）：教練寫的動作提醒要看得完 */}
-                {hasNote && (
-                  <tr className="border-b border-slate-200 last:border-b-0">
-                    <td colSpan={3} className="px-3 pb-2 text-[12px] leading-relaxed text-slate-600 whitespace-pre-wrap break-words">
-                      {ex.note}
-                    </td>
-                  </tr>
-                )}
-                </Fragment>
-                )
-              })}
-            </tbody>
-          </table>
-        </div>
-      ) : (
-        <div className="bg-slate-50 rounded-xl p-6 text-center">
-          <p className="text-sm text-gray-500">今天原定休息。想練別的？點上面的分化就會跳出對應動作。</p>
-        </div>
-      )}
-
-      {/* 提示 */}
       {showPlan && (
-        <p className="text-[11px] text-gray-400 mt-2 text-center">
-          這是教練安排的參考課表。今天做別的分化，點上方切換即可。
-          {'\n'}想長期改課表？在 LINE 跟教練說一聲
-        </p>
+        <div className="bg-white border border-slate-200 rounded-2xl px-4 py-3.5">
+          {exercises.map((ex, i) => {
+            const isMain = ex.name === mainLift
+            const last = lastByExercise[ex.name]
+            const lastStr = last ? formatWeightReps(last.weight, last.reps) : null
+            const hasNote = !!(ex.note && ex.note.trim())
+            return (
+              <div key={i} className={`flex gap-3 py-3.5 first:pt-0.5 last:pb-0.5 ${i < exercises.length - 1 ? 'border-b border-slate-100' : ''}`}>
+                <span
+                  className={`w-7 h-7 rounded-lg flex items-center justify-center text-[13px] font-bold shrink-0 tabular-nums ${
+                    isMain ? 'bg-primary-600 text-white' : 'bg-primary-50 text-primary-700'
+                  }`}
+                  aria-label={isMain ? `第 ${i + 1} 個動作（主項）` : `第 ${i + 1} 個動作`}
+                >
+                  {i + 1}
+                </span>
+                <div className="flex-1 min-w-0">
+                  <div className="flex justify-between gap-2">
+                    <span className="text-base font-semibold text-slate-900 break-words min-w-0">{ex.name}</span>
+                    {lastStr && <span className="shrink-0 text-[13px] font-medium text-text-3 tabular-nums">上次 {lastStr}</span>}
+                  </div>
+                  <p className="text-sm text-slate-600 mt-0.5">
+                    {ex.originalSets && <span className="line-through text-text-3 mr-1">{ex.originalSets}</span>}
+                    <b className="font-semibold text-slate-900">{formatPrescription(ex.sets, ex.reps) || '—'}</b>
+                    {ex.rpe && (
+                      <>
+                        {' · '}
+                        {ex.originalRpe && <span className="line-through text-text-3 mr-1">RPE {ex.originalRpe}</span>}
+                        RPE {ex.rpe}
+                      </>
+                    )}
+                  </p>
+                  {/* 教練備註：灰底框、不截字、可換行 */}
+                  {hasNote && (
+                    <div className="mt-2 bg-page rounded-[10px] px-2.5 py-2 text-[13px] leading-relaxed text-slate-600 whitespace-pre-wrap break-words">
+                      <b className="text-primary-700 font-semibold">教練：</b>{ex.note}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )
+          })}
+        </div>
       )}
 
-      {/* Toggle full weekly plan */}
-      <button
-        onClick={() => setShowFullPlan(!showFullPlan)}
-        className="flex items-center justify-center gap-1.5 w-full mt-3 py-2 text-xs text-primary-600 hover:text-primary-700 transition-colors"
-      >
-        <span>{showFullPlan ? '收合週課表' : '查看完整週課表'}</span>
-        <ChevronDown size={14} className={`transition-transform ${showFullPlan ? 'rotate-180' : ''}`} />
-      </button>
-
-      {/* Full weekly plan */}
+      {/* 整週課表 */}
       {showFullPlan && (
-        <div className="mt-2 space-y-2">
+        <div className="mt-3 space-y-2">
           {[1, 2, 3, 4, 5, 6, 7].map(dow => {
             const day = trainingPlan.days.find(d => d.dayOfWeek === dow)
             const isToday = dow === todayDow
-
             if (!day) {
               return (
-                <div
-                  key={dow}
-                  className={`rounded-lg px-3 py-2 text-xs ${
-                    isToday ? 'bg-slate-100 ring-1 ring-primary-200' : 'bg-slate-50'
-                  }`}
-                >
-                  <span className="text-gray-400">
+                <div key={dow} className={`rounded-xl px-3 py-2.5 text-[13px] ${isToday ? 'bg-white border border-primary-200' : 'bg-white border border-slate-200'}`}>
+                  <span className="text-text-3">
                     {DAY_LABELS[dow]} — 休息日
-                    {isToday && <span className="ml-1 text-primary-600 font-medium">(今天)</span>}
+                    {isToday && <span className="ml-1 text-primary-600 font-medium">（今天）</span>}
                   </span>
                 </div>
               )
             }
-
             return (
-              <div
-                key={dow}
-                className={`rounded-lg p-3 ${
-                  isToday
-                    ? 'bg-primary-50 ring-1 ring-primary-200'
-                    : 'bg-slate-50'
-                }`}
-              >
-                <p className={`text-xs font-semibold mb-1.5 ${isToday ? 'text-primary-700' : 'text-gray-700'}`}>
-                  {DAY_LABELS[dow]} — {splitDisplayLabel(day.label)}
-                  {isToday && <span className="ml-1 text-primary-600">(今天)</span>}
+              <div key={dow} className={`rounded-xl p-3 border ${isToday ? 'bg-primary-50 border-primary-200' : 'bg-white border-slate-200'}`}>
+                <p className={`text-[13px] font-semibold mb-1.5 ${isToday ? 'text-primary-700' : 'text-slate-700'}`}>
+                  {DAY_LABELS[dow]} — {dayLabelOf(day)}
+                  {isToday && <span className="ml-1 text-primary-600">（今天）</span>}
                 </p>
                 <div className="space-y-0.5">
                   {day.exercises.map((ex, i) => (
-                    <div key={i} className="flex items-center gap-2 text-[11px] text-gray-600">
-                      <span className="font-medium text-gray-700 min-w-0 flex-1 break-words">{ex.name}</span>
-                      <span className="text-gray-400 shrink-0">
-                        {ex.sets && ex.reps ? `${ex.sets}x${ex.reps}` : ''}
-                        {ex.rpe ? ` @${ex.rpe}` : ''}
+                    <div key={i} className="flex items-center gap-2 text-[13px] text-slate-600">
+                      <span className="font-medium text-slate-700 min-w-0 flex-1 break-words">{ex.name}</span>
+                      <span className="text-text-3 shrink-0 tabular-nums">
+                        {formatPrescription(ex.sets, ex.reps)}
+                        {ex.rpe ? ` · RPE ${ex.rpe}` : ''}
                       </span>
                     </div>
                   ))}
@@ -327,6 +410,15 @@ export default function TodayWorkout({ trainingPlan, todayTrainingType, onOverri
             )
           })}
         </div>
+      )}
+
+      {showPlan && (
+        <p className="mt-3.5 mx-1 text-[13px] text-text-3">
+          {daysSinceLast != null && lastSameType && daysSinceLast > 0 && (
+            <>上次{splitDisplayLabel(todayPlan?.label)}是 {daysSinceLast} 天前{lastSameType.tonnage > 0 ? ` · 總量 ${Math.round(lastSameType.tonnage).toLocaleString()} kg` : ''}。</>
+          )}
+          想長期改課表，LINE 跟教練說。
+        </p>
       )}
     </div>
   )

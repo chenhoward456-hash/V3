@@ -58,7 +58,7 @@ describe('BottomNav', () => {
     // Active tab should have blue text class
     expect(wellnessButton?.className).toContain('text-primary-600')
     // Inactive tab should have gray text class
-    expect(homeButton?.className).toContain('text-gray-400')
+    expect(homeButton?.className).toContain('text-text-3')
   })
 
   it('applies active styling to a different tab when activeTab changes', () => {
@@ -71,7 +71,7 @@ describe('BottomNav', () => {
 
     const trainingButton = screen.getByText('訓練').closest('button')
     expect(trainingButton?.className).toContain('text-primary-600')
-    expect(homeButton?.className).toContain('text-gray-400')
+    expect(homeButton?.className).toContain('text-text-3')
   })
 
   // ---- Click triggers onTabClick ----

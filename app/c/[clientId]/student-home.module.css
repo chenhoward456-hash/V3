@@ -1,4 +1,4 @@
-.home { background: #f5f6f7; }
+.home { background: #F5F6F7; } /* = tailwind `page` token（DESIGN.md 2026-11-30） */
 .content { padding-top: 20px; padding-bottom: 120px; }
 .header { margin-bottom: 20px; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px 12px; }
 .header > :first-child { grid-column: 2; grid-row: 1; margin: 0; }

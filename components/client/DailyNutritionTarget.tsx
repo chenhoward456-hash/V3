@@ -84,7 +84,7 @@ export default function DailyNutritionTarget({
               <span className="text-xs font-bold text-slate-900">系統調整通知</span>
             </div>
             {statusBadge && (
-              <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${statusBadge.color}`}>
+              <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${statusBadge.color}`}>
                 {statusBadge.label}
               </span>
             )}
@@ -92,12 +92,12 @@ export default function DailyNutritionTarget({
           <p className="text-[13px] text-gray-700 leading-relaxed">{engineStatus.message}</p>
           <button
             onClick={() => setShowExplanation(!showExplanation)}
-            className="mt-2 text-[11px] text-primary-500 hover:text-primary-700 transition-colors"
+            className="mt-2 text-xs text-primary-500 hover:text-primary-700 transition-colors"
           >
             {showExplanation ? '收起詳情 ▲' : '查看底層計算邏輯 ▼'}
           </button>
           {showExplanation && (
-            <div className="mt-2 pt-2 border-t border-slate-200 text-[11px] text-slate-600 space-y-0.5">
+            <div className="mt-2 pt-2 border-t border-slate-200 text-xs text-slate-600 space-y-0.5">
               <p>狀態：{engineStatus.status}（{engineStatus.statusLabel}）</p>
             </div>
           )}
@@ -109,7 +109,7 @@ export default function DailyNutritionTarget({
           <h2 className="text-base font-bold text-gray-900">今日飲食目標</h2>
           {/* 狀態徽章 — 常駐顯示 */}
           {statusBadge && !hasProtocolUpdate && (
-            <span className={`text-[11px] font-medium px-2 py-0.5 rounded-full ${statusBadge.color}`}>
+            <span className={`text-xs font-medium px-2 py-0.5 rounded-full ${statusBadge.color}`}>
               {statusBadge.label}
             </span>
           )}
@@ -117,7 +117,7 @@ export default function DailyNutritionTarget({
         {hasCarbCycling && (
           <button
             onClick={() => setManualDayType(effectiveIsTraining ? 'rest' : 'training')}
-            className={`text-[11px] font-bold px-2 py-0.5 rounded-full transition-colors ${
+            className={`text-xs font-bold px-2 py-0.5 rounded-full transition-colors ${
               effectiveIsTraining ? 'bg-primary-50 text-primary-700' : 'bg-slate-100 text-slate-600'
             }`}
           >
@@ -131,21 +131,21 @@ export default function DailyNutritionTarget({
         }`}>
           {items.map(({ label, value, unit }) => (
             <div key={label} className="text-center bg-white rounded-xl py-2 px-1">
-              <p className="text-[11px] text-gray-500">{label}</p>
+              <p className="text-xs text-gray-500">{label}</p>
               <p className="text-lg font-bold text-gray-900 tabular-nums">{value || '--'}</p>
-              <p className="text-[11px] text-gray-400">{unit}</p>
+              <p className="text-xs text-text-3">{unit}</p>
             </div>
           ))}
         </div>
         {hasCarbCycling && (
-          <p className="text-[11px] text-gray-400 mt-2 text-center">
+          <p className="text-xs text-text-3 mt-2 text-center">
             碳水循環：訓練日 {carbsTrainingDay}g ／ 休息日 {carbsRestDay}g
           </p>
         )}
         {geneticCorrections && geneticCorrections.length > 0 && (
           <div className="mt-3 pt-3 border-t border-slate-200 space-y-1">
             {geneticCorrections.map((gc, i) => (
-              <p key={i} className="text-[11px] text-slate-600 flex items-start gap-1">
+              <p key={i} className="text-xs text-slate-600 flex items-start gap-1">
                 <span>{gc.adjustment}</span>
               </p>
             ))}
