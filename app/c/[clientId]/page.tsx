@@ -34,7 +34,8 @@ import TodayWorkout from '@/components/client/TodayWorkout'
 import { isWeightTraining, TRAINING_TYPES } from '@/components/client/types'
 import { labelToTrainingType, mainLiftOfPlanDay, compoundLiftOf, DEFAULT_COMPOUND_LIFT } from '@/lib/training-split'
 import { getTaipeiDayOfWeek } from '@/lib/periodization'
-import NutritionLog from '@/components/client/NutritionLog'
+import NutritionToday from '@/components/client/nutrition/NutritionToday'
+import { resolveDayTargets } from '@/lib/nutrition-day-targets'
 import CompWarRoom from '@/components/client/CompWarRoom'
 import CutHealthCard from '@/components/client/CutHealthCard'
 import DailyNutritionTarget from '@/components/client/DailyNutritionTarget'
@@ -1733,13 +1734,8 @@ export default function ClientDashboard() {
         {/* 飲食目標 + 飲食紀錄 */}
         {view === 'training' && showPlanSeg('nutrition') && c.nutrition_enabled && (
           <SectionErrorBoundary name="nutrition">
-          <CollapsibleSection
-            id={isCompetition ? 'section-nutrition' : 'section-nutrition-general'}
-            title="飲食紀錄"
-            isCompleted={!!todayNutrition}
-            summaryLine={todayNutrition ? `${todayNutrition.calories ? `${todayNutrition.calories} kcal` : ''}${c.calories_target ? ` / ${c.calories_target} kcal` : ''}${todayNutrition.compliant === true ? ' ✓ 合規' : todayNutrition.compliant === false ? ' ✗ 未合規' : ''}` : undefined}
-            isToday={isToday}
-          >
+          {/* 2026-11-30 改版：分段切換已把飲食獨立成一段 → 不再包折疊區，③ 墨色主卡直接在最上面 */}
+          <div id={isCompetition ? 'section-nutrition' : 'section-nutrition-general'} className="scroll-mt-4 mb-3 space-y-3">
             {/* 教練覆寫提示 */}
             {coachOverrideInfo && (
               <div className="bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 mb-2 flex items-center justify-between">
@@ -1765,6 +1761,32 @@ export default function ClientDashboard() {
                 </p>
               </div>
             )}
+            {/* ③ 飲食・今天（取代計畫頁 NutritionLog；目標用首頁同一套：Peak Week 當日 > 碳循環 > 固定） */}
+            <NutritionToday
+              clientId={clientId as string}
+              date={selectedDate}
+              isToday={isToday}
+              intake={todayNutrition}
+              nutritionLogs={clientData.nutritionLogs || []}
+              targets={resolveDayTargets({
+                peakDay: peakDayForSelected,
+                isTrainingDay: isTrainingDayResolved,
+                caloriesTarget: c.calories_target,
+                proteinTarget: c.protein_target,
+                carbsTarget: c.carbs_target,
+                fatTarget: c.fat_target,
+                carbsTrainingDay: c.carbs_training_day,
+                carbsRestDay: c.carbs_rest_day,
+                waterTarget: c.water_target,
+              })}
+              sodiumTarget={c.prep_phase === 'peak_week' ? c.sodium_target : null}
+              carbsTrainingDay={c.carbs_training_day}
+              carbsRestDay={c.carbs_rest_day}
+              isTrainingDay={isTrainingDayResolved}
+              trainingLogged={!!todayTraining && isWeightTraining(todayTraining.training_type)}
+              simpleMode={c.simple_mode}
+              onMutate={mutateAndRefreshEngine}
+            />
             {/* 飲食策略摘要卡片 */}
             <NutritionStrategyCard
               client={{
@@ -1821,27 +1843,6 @@ export default function ClientDashboard() {
                 } : null}
               />
             )}
-            <NutritionLog
-              todayNutrition={todayNutrition}
-              nutritionLogs={clientData.nutritionLogs || []}
-              clientId={clientId as string}
-              date={selectedDate}
-              proteinTarget={c.protein_target}
-              waterTarget={c.water_target}
-              competitionEnabled={isCompetitionMode(c.client_mode)}
-              carbsTarget={c.carbs_training_day && c.carbs_rest_day
-                ? (isTrainingDayResolved ? c.carbs_training_day : c.carbs_rest_day)
-                : c.carbs_target}
-              carbsCyclingEnabled={!!(c.carbs_training_day && c.carbs_rest_day)}
-              isTrainingDay={isTrainingDayResolved}
-              carbsTrainingDay={c.carbs_training_day}
-              carbsRestDay={c.carbs_rest_day}
-              fatTarget={c.fat_target}
-              caloriesTarget={c.calories_target}
-              simpleMode={c.simple_mode}
-              sodiumTarget={c.prep_phase === 'peak_week' ? c.sodium_target : null}
-              onMutate={mutateAndRefreshEngine}
-            />
             <NutritionTrend
               nutritionLogs={clientData.nutritionLogs || []}
               caloriesTarget={c.calories_target}
@@ -1852,7 +1853,7 @@ export default function ClientDashboard() {
               competitionEnabled={isCompetitionMode(c.client_mode)}
               competitionDate={c.competition_date}
             />
-          </CollapsibleSection>
+          </div>
           </SectionErrorBoundary>
         )}
 
