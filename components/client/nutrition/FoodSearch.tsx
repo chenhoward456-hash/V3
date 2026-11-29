@@ -15,6 +15,8 @@ export interface FoodSearchResult {
   carbs: number | null
   fat: number | null
   needsReview: boolean
+  /** 常用名置頂的結果才有（日常名，例：雞胸肉） */
+  commonLabel?: string
 }
 
 export interface AddedFood {
@@ -71,7 +73,7 @@ export default function FoodSearch({ onAdd }: { onAdd: (item: Omit<AddedFood, 'k
   const add = () => {
     if (!picked || !gramsOk) return
     const s = scaleFood(picked, g)
-    onAdd({ name: picked.name, grams: Math.round(g * 10) / 10, protein: s.protein, carbs: s.carbs, fat: s.fat })
+    onAdd({ name: picked.commonLabel ?? picked.name, grams: Math.round(g * 10) / 10, protein: s.protein, carbs: s.carbs, fat: s.fat })
     setPicked(null)
     setQuery('')
     setGrams('100')
@@ -92,10 +94,13 @@ export default function FoodSearch({ onAdd }: { onAdd: (item: Omit<AddedFood, 'k
       {picked ? (
         <div className="mt-2 rounded-[14px] border border-slate-200 p-3">
           <div className="flex justify-between items-start gap-2">
-            <p className="font-semibold text-slate-900 min-w-0 break-words">
-              {picked.name}
-              {picked.needsReview && <span className="ml-1.5 align-middle text-xs font-normal text-text-3 bg-page rounded px-1.5 py-0.5">數值待確認</span>}
-            </p>
+            <div className="min-w-0">
+              <p className="font-semibold text-slate-900 break-words">
+                {picked.commonLabel ?? picked.name}
+                {picked.needsReview && <span className="ml-1.5 align-middle text-xs font-normal text-text-3 bg-page rounded px-1.5 py-0.5">數值待確認</span>}
+              </p>
+              {picked.commonLabel && <p className="text-xs text-text-3 break-words">{picked.name}</p>}
+            </div>
             <button type="button" onClick={() => setPicked(null)} className="text-sm text-primary-600 shrink-0 min-h-[44px] -my-3 px-1">換一個</button>
           </div>
           <div className="flex items-center gap-2 mt-1">
@@ -153,12 +158,12 @@ export default function FoodSearch({ onAdd }: { onAdd: (item: Omit<AddedFood, 'k
                     onClick={() => { setPicked(f); setGrams('100') }}
                     className="w-full text-left px-3 py-2.5 min-h-[44px]"
                   >
-                    <span className="block text-[15px] text-slate-900">
-                      {f.name}
-                      {f.needsReview && <span className="ml-1.5 align-middle text-xs text-text-3 bg-page rounded px-1.5 py-0.5">數值待確認</span>}
+                    <span className={`block text-[15px] text-slate-900 ${f.commonLabel ? 'font-semibold' : ''}`}>
+                      {f.commonLabel ?? f.name}
+                      {f.needsReview && <span className="ml-1.5 align-middle text-xs font-normal text-text-3 bg-page rounded px-1.5 py-0.5">數值待確認</span>}
                     </span>
                     <span className="block text-xs text-text-3 tabular-nums">
-                      每 100g · {fmt(f.kcal)} kcal · P {fmt(f.protein)} · C {fmt(f.carbs)} · F {fmt(f.fat)}
+                      {f.commonLabel && <>{f.name} · </>}每 100g · {fmt(f.kcal)} kcal · P {fmt(f.protein)} · C {fmt(f.carbs)} · F {fmt(f.fat)}
                     </span>
                   </button>
                 </li>

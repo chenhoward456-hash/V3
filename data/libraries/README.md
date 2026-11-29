@@ -11,6 +11,10 @@
 - 有些欄位是 `null`（資料集未提供，例：糖類的蛋白質），加進一餐時當 0。
 - 搜尋：`lib/food-search.ts`（`/api/foods/search`）。
 
+## food-common.json — 常用名對照（V3 自編，32 組，不是食藥署資料）
+
+- 欄位：`label`（日常名）、`terms`（觸發詞）、`ids`（對應 foods-tfda.json 的 `id`）。查詢字等於某個 term 或是 term 的開頭 → 該組依序置頂，介面第一行顯示日常名（例：「去皮清肉(肉雞)」顯示為「雞胸肉」）。
+
 ## exercises.json — 178 個常用動作
 
 - 中文名稱：V3 `lib/volume-audit.ts` 的動作名稱，Howard 定稿；舊寫法放在 `aliases`。

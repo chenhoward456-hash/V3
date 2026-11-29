@@ -1,8 +1,10 @@
 import { describe, it, expect } from 'vitest'
 import foodsData from '@/data/libraries/foods-tfda.json'
 import exercisesData from '@/data/libraries/exercises.json'
+import commonData from '@/data/libraries/food-common.json'
 import {
   searchFoods,
+  type CommonFoodGroup,
   suggestExercises,
   normalizeQuery,
   scaleFood,
@@ -12,6 +14,7 @@ import {
 
 const FOODS = foodsData as unknown as FoodItem[]
 const EXERCISES = exercisesData as unknown as ExerciseItem[]
+const COMMON = commonData as unknown as CommonFoodGroup[]
 
 const f = (id: string, name: string, extra: Partial<FoodItem> = {}): FoodItem => ({
   id, name, aliases: [], kcal: 100, protein: 10, carbs: 10, fat: 1, ...extra,
@@ -75,6 +78,42 @@ describe('searchFoods', () => {
 
   it('最多 20 筆', () => {
     expect(searchFoods(FOODS, '肉').length).toBe(20)
+  })
+})
+
+describe('常用名對照置頂（food-common.json）', () => {
+  const s = (q: string) => searchFoods(FOODS, q, undefined, COMMON)
+
+  it('32 組、ids 都存在於食物庫', () => {
+    expect(COMMON).toHaveLength(32)
+    const ids = new Set(FOODS.map(x => x.id))
+    for (const g of COMMON) for (const id of g.ids) expect(ids.has(id)).toBe(true)
+  })
+
+  it('日常用語第一筆是對的品項，且帶 commonLabel', () => {
+    expect(s('蛋')[0]).toMatchObject({ name: '雞蛋平均值', commonLabel: '雞蛋' })
+    expect(s('地瓜')[0]).toMatchObject({ name: '黃肉甘藷', commonLabel: '地瓜' })
+    expect(s('雞胸')[0]).toMatchObject({ name: '去皮清肉(肉雞)', commonLabel: '雞胸肉' })
+    expect(s('牛肉')[0]).toMatchObject({ name: '腓力牛排', commonLabel: '牛肉' })
+    expect(s('白飯')[0]).toMatchObject({ name: '白飯', commonLabel: '白飯' })
+  })
+
+  it('term 的開頭也觸發（「雞胸」組的 term「雞胸肉」→ 打「雞胸」）；置頂後不重複、總數仍 ≤ 20', () => {
+    const r = s('雞胸')
+    expect(new Set(r.map(x => x.id)).size).toBe(r.length)
+    expect(r.length).toBeLessThanOrEqual(20)
+    expect(s('肉').length).toBe(20)
+  })
+
+  it('沒命中對照的查詢（芋頭）：結果與不帶對照相同、沒有 commonLabel', () => {
+    const r = s('芋頭')
+    expect(r.map(x => x.id)).toEqual(searchFoods(FOODS, '芋頭').map(x => x.id))
+    expect(r.every(x => x.commonLabel === undefined)).toBe(true)
+  })
+
+  it('同分時「平均值」品項優先、再來名稱短的', () => {
+    const list = [f('long', '芒果甲乙'), f('short', '芒果甲'), f('avg', '芒果平均值')]
+    expect(searchFoods(list, '芒').map(x => x.id)).toEqual(['avg', 'short', 'long'])
   })
 })
 

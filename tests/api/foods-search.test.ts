@@ -17,10 +17,20 @@ describe('GET /api/foods/search', () => {
     const res = await GET(req('白飯'))
     expect(res.status).toBe(200)
     const json = await res.json()
-    expect(json.foods[0]).toEqual({ id: 'A0550601', name: '白飯', kcal: 183, protein: 3.1, carbs: 41, fat: 0.3, needsReview: false })
+    expect(json.foods[0]).toEqual({ id: 'A0550601', name: '白飯', kcal: 183, protein: 3.1, carbs: 41, fat: 0.3, needsReview: false, commonLabel: '白飯' })
+    // 精簡欄位；常用名置頂的才多 commonLabel
     for (const f of json.foods) {
-      expect(Object.keys(f).sort()).toEqual(['carbs', 'fat', 'id', 'kcal', 'name', 'needsReview', 'protein'])
+      expect(Object.keys(f).filter(k => k !== 'commonLabel').sort()).toEqual(['carbs', 'fat', 'id', 'kcal', 'name', 'needsReview', 'protein'])
     }
+    expect(json.foods.filter((f: { commonLabel?: string }) => f.commonLabel).length).toBeGreaterThan(0)
+  })
+
+  it('q=雞胸 → 第一筆去皮清肉(肉雞)，commonLabel 雞胸肉；q=芋頭 → 沒有 commonLabel', async () => {
+    const json = await (await GET(req('雞胸'))).json()
+    expect(json.foods[0]).toMatchObject({ id: 'I0402402', name: '去皮清肉(肉雞)', commonLabel: '雞胸肉' })
+    const taro = await (await GET(req('芋頭'))).json()
+    expect(taro.foods.length).toBeGreaterThan(0)
+    expect(taro.foods.every((f: { commonLabel?: string }) => f.commonLabel === undefined)).toBe(true)
     expect(json.foods.length).toBeLessThanOrEqual(20)
   })
 
