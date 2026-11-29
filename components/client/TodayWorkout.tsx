@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useMemo, useEffect } from 'react'
-import { ChevronRight } from 'lucide-react'
+import { Check, ChevronRight } from 'lucide-react'
 import type { TrainingPlan, TrainingPlanExercise } from '@/hooks/useClientData'
 import { getCycleState, applyDeloadToDay, getTaipeiDayOfWeek } from '@/lib/periodization'
 import { labelToTrainingType, splitDisplayLabel, mainLiftOfPlanDay } from '@/lib/training-split'
@@ -16,6 +16,10 @@ import { useSessionDraftCount } from './workout/useSessionDraftCount'
 interface TodayWorkoutProps {
   trainingPlan: TrainingPlan
   todayTrainingType?: string | null  // 今天實際記錄的訓練類型（有記錄時覆蓋課表）
+  /** 這天（selectedDate）已有訓練紀錄 */
+  todayLogged?: boolean
+  /** 這天紀錄的組數（training_logs.sets，可能沒填） */
+  todayLoggedSets?: number | null
   onOverrideTypeChange?: (type: string | null) => void  // 手動切分化時通知父層同步記錄表單
   // 目前顯示的是課表裡哪一天（dayOfWeek）。同一個分化可能有兩天（拉A/拉B），
   // 只傳 type 沒辦法讓下方記錄表單分辨，所以要一起傳 dayOfWeek。
@@ -47,7 +51,8 @@ const READINESS_UI: Record<Readiness['recommendedIntensity'], { dot: string; lab
 }
 
 export default function TodayWorkout({
-  trainingPlan, todayTrainingType, onOverrideTypeChange, onSelectedDayChange,
+  trainingPlan, todayTrainingType, todayLogged = false, todayLoggedSets = null,
+  onOverrideTypeChange, onSelectedDayChange,
   clientId, date, onStartSession,
 }: TodayWorkoutProps) {
   // 進行中的記組草稿（localStorage）：有勾過組 → 按鈕改「接著記」
@@ -113,6 +118,8 @@ export default function TodayWorkout({
   // 今天已記錄為「休息」且沒手動切分化 → 顯示休息
   const isActualRest = todayTrainingType === 'rest' && overrideDow == null
   const showPlan = !!todayPlan && !isActualRest
+  // 這天已記過訓練（不是休息）→ 主卡標「今天已記錄 ✓」、按鈕改「查看／補記」
+  const hasLoggedSession = todayLogged && !!todayTrainingType && todayTrainingType !== 'rest'
 
   // 顯示的分化 ≠ 今天星期原定 → 提示（不管是自動跟記錄還是手動切）
   const isSwitched = effectiveDow != null && effectiveDow !== todayDow
@@ -249,13 +256,21 @@ export default function TodayWorkout({
               </div>
             )}
 
+            {onStartSession && hasLoggedSession && draftDoneSets === 0 && (
+              <p className="flex items-center gap-1.5 text-sm font-semibold mb-2.5" role="status">
+                <Check size={16} strokeWidth={3} aria-hidden="true" />
+                今天已記錄{todayLoggedSets && todayLoggedSets > 0 ? ` · ${todayLoggedSets} 組` : ''}
+              </p>
+            )}
             {onStartSession && (
               <button
                 type="button"
                 onClick={onStartSession}
                 className="w-full h-[54px] rounded-[14px] bg-white text-primary-700 font-bold text-[17px] flex items-center justify-center gap-1.5 active:bg-primary-50"
               >
-                {draftDoneSets > 0 ? `接著記（已完成 ${draftDoneSets} 組）` : '開始訓練'}
+                {draftDoneSets > 0
+                  ? `接著記（已完成 ${draftDoneSets} 組）`
+                  : hasLoggedSession ? '查看／補記這一場' : '開始訓練'}
                 <ChevronRight size={20} aria-hidden="true" />
               </button>
             )}

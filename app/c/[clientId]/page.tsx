@@ -1659,7 +1659,7 @@ export default function ClientDashboard() {
                   role="tab"
                   aria-selected={on}
                   onClick={() => { setPlanSegChoice(s.id); window.scrollTo({ top: 0, behavior: 'smooth' }) }}
-                  className={`flex-1 h-9 rounded-[10px] text-sm font-semibold transition-colors ${on ? 'bg-white text-slate-900 shadow-[0_1px_2px_rgba(15,23,42,0.08)]' : 'text-slate-600'}`}
+                  className={`flex-1 min-w-0 h-9 px-1 rounded-[10px] text-sm font-semibold whitespace-nowrap transition-colors ${on ? 'bg-white text-slate-900 shadow-[0_1px_2px_rgba(15,23,42,0.08)]' : 'text-slate-600'}`}
                 >
                   {s.label}
                 </button>
@@ -1928,6 +1928,8 @@ export default function ClientDashboard() {
           <TodayWorkout
             trainingPlan={c.training_plan}
             todayTrainingType={todayTraining?.training_type}
+            todayLogged={!!todayTraining}
+            todayLoggedSets={todayTraining?.sets != null ? Number(todayTraining.sets) : null}
             onOverrideTypeChange={setSwitchedTrainingType}
             onSelectedDayChange={setSelectedPlanDow}
             clientId={clientId as string}

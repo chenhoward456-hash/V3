@@ -132,6 +132,30 @@ describe('SessionLogger 記組流程', () => {
     expect(screen.getAllByRole('button', { name: '取消第 1 組完成' }).length).toBe(1)
   })
 
+  it('讀取中先畫課表骨架（灰階、不可勾、不能存），讀到後換成可勾畫面', async () => {
+    setupFetch([])
+    const realFetch = globalThis.fetch
+    let release: () => void = () => {}
+    const gate = new Promise<void>(r => { release = r })
+    globalThis.fetch = vi.fn(async (url: any, init?: RequestInit) => {
+      if (String(url).startsWith('/api/training-sets?')) await gate
+      return (realFetch as any)(url, init)
+    }) as any
+    renderLog()
+    fireEvent.click(screen.getByText(/記錄每一組/))
+    await waitFor(() => expect(screen.getByText('讀取今天已記的組…')).toBeInTheDocument())
+    const skeleton = screen.getByRole('list', { name: /讀取中/ })
+    expect(skeleton).toHaveTextContent('傳統硬舉')
+    expect(skeleton).toHaveTextContent('2 組 × 8 · RPE 8')
+    expect(screen.queryByRole('button', { name: '第 1 組完成' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /勾完至少一組才能存/ })).toBeDisabled()
+
+    release()
+    await waitFor(() => expect(screen.getByRole('heading', { name: '傳統硬舉' })).toBeInTheDocument())
+    expect(screen.queryByText('讀取今天已記的組…')).not.toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: '第 1 組完成' }).length).toBeGreaterThan(0)
+  })
+
   it('讀不到今天已存的組時不能存檔', async () => {
     setupFetch([])
     globalThis.fetch = vi.fn(async (url: any) => {

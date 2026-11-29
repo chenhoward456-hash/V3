@@ -275,6 +275,14 @@ export default function TrainingLog({ todayTraining, trainingLogs, wellness, cli
 
   const sessionDoneCount = sessionRows.filter(r => r.done).length
 
+  // 讀取中先畫的骨架：課表那天的動作＋處方（純顯示，不進 rows）
+  const sessionSkeleton = useMemo(
+    () => ((sessionPlanDay?.exercises || []) as any[])
+      .filter(ex => ex?.name?.trim())
+      .map(ex => ({ name: ex.name.trim(), rx: formatPrescription(ex.sets, ex.reps), rpe: ex.rpe || null })),
+    [sessionPlanDay]
+  )
+
   useEffect(() => {
     if (todayTraining) {
       const rawNote = todayTraining.note || ''
@@ -985,6 +993,7 @@ export default function TrainingLog({ todayTraining, trainingLogs, wellness, cli
             startedAt={sessionStartedAt}
             loadState={sessionLoadState === 'idle' ? 'loading' : sessionLoadState}
             onRetryLoad={() => setReloadSeq(n => n + 1)}
+            skeleton={sessionSkeleton}
             bestE1rm={bestE1rm}
             submitting={submitting}
             onClose={() => setSessionOpen(false)}

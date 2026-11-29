@@ -86,6 +86,7 @@ export default function NutritionToday({
   const sodium = localSodium ?? (intake?.sodium_mg != null ? Number(intake.sodium_mg) : null)
 
   const hasTargets = !!(targets.calories || targets.protein || targets.carbs || targets.fat)
+  const hasEatenAny = eaten.protein > 0 || eaten.carbs > 0 || eaten.fat > 0 || eaten.calories > 0
   const hasMacros = !!(intake && (intake.protein_grams != null || intake.carbs_grams != null || intake.fat_grams != null || intake.calories != null))
   const dayWord = isToday ? '今天' : `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}`
 
@@ -300,7 +301,8 @@ export default function NutritionToday({
           </button>
         )}
       </div>
-      {hasTargets && targets.protein != null && targets.carbs != null && targets.fat != null && (
+      {/* 已記了任何數字就收起來：這顆是整天覆蓋（mode: set），按下去會把已記的餐蓋掉 */}
+      {hasTargets && !hasEatenAny && targets.protein != null && targets.carbs != null && targets.fat != null && (
         <p className="mt-1.5 text-center">
           <button
             type="button"

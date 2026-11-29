@@ -31,7 +31,7 @@ function BottomNavInner({ tabs, activeTab, completedMap, isToday, onTabClick, ho
               className={`flex-1 flex flex-col items-center py-2 transition-colors relative ${activeTab === tab.id ? 'text-primary-600' : 'text-text-3'}`}
             >
               <span className={homeStyle ? `px-4 py-1.5 rounded-xl transition-colors ${activeTab === tab.id ? 'bg-primary-50' : ''}` :`text-lg leading-none transition-transform duration-200 ${activeTab === tab.id ? 'scale-110 -translate-y-0.5' : ''}`}>{homeStyle && Icon ? <Icon size={21} strokeWidth={activeTab === tab.id ? 2 : 1.5} /> : tab.icon}</span>
-              <span className="text-[11px] mt-0.5 font-medium">{tab.label}</span>
+              <span className="text-[11px] mt-0.5 font-medium whitespace-nowrap">{tab.label}</span>
               {isDailyCompleted && (
                 <span className="absolute top-1 right-1/2 translate-x-4 w-1.5 h-1.5 bg-green-400 rounded-full" />
               )}

@@ -54,8 +54,18 @@ describe('NutritionToday ③', () => {
     expect(screen.getByText('965')).toBeInTheDocument()
     expect(screen.getByText(/目標 2,445/)).toBeInTheDocument()
     expect(screen.getByText('訓練日 · 碳水用高的量')).toBeInTheDocument()
-    // 照目標吃完不在主要快捷列（次要文字連結）
+    // 已記了數字 → 不出「一鍵記成目標值」（那顆是整天覆蓋，會蓋掉已記的餐）
+    expect(screen.queryByRole('button', { name: /照目標吃完了？/ })).not.toBeInTheDocument()
+  })
+
+  it('今天還沒記任何數字（只喝水也算沒記）→ 才出「一鍵記成目標值」次要連結', () => {
+    renderCard({ intake: { date: '2026-11-30', compliant: null, note: null, protein_grams: null, carbs_grams: null, fat_grams: null, calories: null, water_ml: 500 } })
     expect(screen.getByRole('button', { name: /照目標吃完了？/ })).toHaveClass('underline')
+  })
+
+  it('沒有 intake → 出「一鍵記成目標值」', () => {
+    renderCard({ intake: null })
+    expect(screen.getByRole('button', { name: /照目標吃完了？/ })).toBeInTheDocument()
   })
 
   it('記一餐：PATCH mode add，欄位跟首頁記一餐一樣', async () => {

@@ -33,6 +33,8 @@ interface SessionLoggerProps {
   startedAt: number | null
   loadState: 'loading' | 'ok' | 'error'
   onRetryLoad: () => void
+  /** 讀取中先畫的骨架：課表那天的動作清單（只看、不可勾） */
+  skeleton?: Array<{ name: string; rx: string; rpe: string | null }>
   /** 各動作 120 天內最佳推估 1RM（破紀錄標 PR 用） */
   bestE1rm: Record<string, number>
   submitting: boolean
@@ -95,8 +97,9 @@ function ElapsedClock({ startedAt }: { startedAt: number | null }) {
 }
 
 export default function SessionLogger({
-  title, rows, onRowsChange, meta, startedAt, loadState, onRetryLoad, bestE1rm, submitting, onClose, onFinish,
+  title, rows, onRowsChange, meta, startedAt, loadState, onRetryLoad, skeleton = [], bestE1rm, submitting, onClose, onFinish,
 }: SessionLoggerProps) {
+  const isLoading = loadState === 'loading'
   const order = useMemo(() => exerciseOrder(rows), [rows])
   const stats = useMemo(() => sessionStats(rows), [rows])
   // 手動點開的動作；沒點 → 第一個還有沒勾組的動作
@@ -169,17 +172,32 @@ export default function SessionLogger({
             <b className="block text-[22px] font-extrabold tracking-tight tabular-nums text-slate-900">
               {stats.tonnage.toLocaleString()}<span className="text-[13px] font-semibold text-text-3"> kg</span>
             </b>
-            {stats.deltaPct != null && (
+            {stats.deltaPct != null && stats.deltaPct !== 0 && (
               <span className={`text-xs font-semibold ${stats.deltaPct > 0 ? 'text-ok' : 'text-text-3'}`}>
-                比上次同進度 {stats.deltaPct > 0 ? '+' : ''}{stats.deltaPct}%
+                比上次同一進度 {stats.deltaPct > 0 ? '+' : '−'}{Math.abs(stats.deltaPct)}%
               </span>
             )}
           </div>
         </div>
 
         <div className="px-4 space-y-2.5">
-          {loadState === 'loading' && (
-            <p className="text-sm text-text-3 text-center py-6">讀取今天已記的組…</p>
+          {isLoading && (
+            <>
+              <p className={`text-[13px] text-text-3 ${skeleton.length > 0 ? 'px-1' : 'text-center py-6'}`} role="status">讀取今天已記的組…</p>
+              {skeleton.length > 0 && (
+                <ul aria-label="今天的動作（讀取中）" className="space-y-2.5">
+                  {skeleton.map((ex, i) => (
+                    <li key={`${ex.name}-${i}`} className="bg-white border border-slate-200 rounded-2xl px-3.5 py-3 flex items-center gap-2.5 text-text-3">
+                      <span className="w-6 h-6 rounded-[7px] bg-page text-xs font-bold flex items-center justify-center shrink-0 tabular-nums" aria-hidden="true">{i + 1}</span>
+                      <span className="min-w-0">
+                        <span className="block text-[15px] font-semibold text-slate-600 truncate">{ex.name}</span>
+                        <span className="block text-[13px] tabular-nums">{[ex.rx, ex.rpe ? `RPE ${ex.rpe}` : null].filter(Boolean).join(' · ') || '—'}</span>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </>
           )}
           {loadState === 'error' && (
             <div className="bg-white border border-slate-200 rounded-2xl p-4 text-sm text-slate-700">
@@ -188,7 +206,7 @@ export default function SessionLogger({
             </div>
           )}
 
-          {order.map((name, exIdx) => {
+          {!isLoading && order.map((name, exIdx) => {
             const exRows = rows.filter(r => r.exercise_name === name)
             const doneCount = exRows.filter(r => r.done).length
             const allDone = doneCount === exRows.length && exRows.length > 0
