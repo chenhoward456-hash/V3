@@ -1,7 +1,7 @@
 'use client'
 
 import { useMemo, useState } from 'react'
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from 'recharts'
+import dynamic from 'next/dynamic'
 import { useMeasuredContainer } from '@/hooks/useMeasuredContainer'
 import { Plus, X, Loader2 } from 'lucide-react'
 import { Supplement } from './types'
@@ -23,6 +23,12 @@ interface DailyCheckInProps {
   onManageSupplements: () => void
   onMutate?: () => void
 }
+
+// 圖表延後載入（recharts 不擋打卡按鈕）；loading 用同高度淡色佔位避免版面跳動
+const SupplementRateChart = dynamic(() => import('./charts/SupplementRateChart'), {
+  ssr: false,
+  loading: () => <div className="h-[160px] w-full rounded-xl bg-slate-50" aria-hidden="true" />,
+})
 
 const rateColor = (rate: number) => rate >= 80 ? '#10b981' : rate >= 50 ? '#f59e0b' : '#f43f5e'
 
@@ -139,19 +145,7 @@ export default function DailyCheckIn({
           {hasEnoughData ? (
             <div ref={trendChartRef} style={{ height: 160 }}>
             {trendChartMeasured && (
-            <ResponsiveContainer width="100%" height={160}>
-              <BarChart data={trendData}>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} />
-                <XAxis dataKey="date" fontSize={11} tickLine={false} />
-                <YAxis domain={[0, 100]} ticks={[0, 50, 100]} fontSize={11} tickFormatter={(v) => `${v}%`} tickLine={false} />
-                <Tooltip formatter={(value) => [`${value}%`, '打卡率']} />
-                <Bar dataKey="rate" radius={[4, 4, 0, 0]}>
-                  {trendData.map((entry, index) => (
-                    <Cell key={index} fill={rateColor(entry.rate)} />
-                  ))}
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
+            <SupplementRateChart data={trendData} rateColor={rateColor} />
             )}
             </div>
           ) : (

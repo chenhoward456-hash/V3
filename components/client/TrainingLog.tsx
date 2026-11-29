@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useEffect, useMemo, useRef } from 'react'
-import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts'
+import dynamic from 'next/dynamic'
 import { useMeasuredContainer } from '@/hooks/useMeasuredContainer'
 import { TRAINING_TYPES, isWeightTraining } from './types'
 import { getLocalDateStr } from '@/lib/date-utils'
@@ -23,6 +23,13 @@ import {
 } from '@/lib/workout-session'
 import SessionLogger from './workout/SessionLogger'
 import { useSessionDraftCount } from './workout/useSessionDraftCount'
+
+// RPE 趨勢圖延後載入：recharts 不進 TrainingLog chunk，記組／勾選不必等圖表套件；
+// loading 用同高度淡色佔位避免版面跳動
+const RpeTrendChart = dynamic(() => import('./charts/RpeTrendChart'), {
+  ssr: false,
+  loading: () => <div className="h-[200px] w-full rounded-xl bg-slate-50" aria-hidden="true" />,
+})
 
 interface ModeReason {
   signal: string
@@ -1075,27 +1082,7 @@ export default function TrainingLog({ todayTraining, trainingLogs, wellness, cli
             <p className="text-sm font-medium text-gray-700 mb-3">RPE 趨勢</p>
             <div ref={rpeChartRef} style={{ height: 200 }}>
             {rpeChartMeasured && (
-            <ResponsiveContainer width="100%" height={200} minWidth={0}>
-              <LineChart data={rpeChartData}>
-                <CartesianGrid strokeDasharray="3 3" />
-                <XAxis dataKey="date" fontSize={11} />
-                <YAxis domain={[0, 10]} ticks={[2, 4, 6, 8, 10]} fontSize={11} />
-                <Tooltip
-                  formatter={(value: any, _name: any, props: any) => [
-                    `RPE ${value}（${props.payload.type}）`,
-                    ''
-                  ]}
-                />
-                <Line
-                  type="monotone"
-                  dataKey="RPE"
-                  stroke="#3D6E9E"
-                  strokeWidth={2}
-                  dot={{ r: 4, fill: '#3D6E9E', strokeWidth: 2, stroke: '#fff' }}
-                  activeDot={{ r: 6 }}
-                />
-              </LineChart>
-            </ResponsiveContainer>
+            <RpeTrendChart data={rpeChartData} />
             )}
             </div>
           </div>

@@ -51,35 +51,36 @@ describe('WellnessTrend', () => {
     expect(screen.queryByTestId('line-chart')).not.toBeInTheDocument()
   })
 
-  it('renders chart when 2+ data points exist', () => {
+  it('renders chart when 2+ data points exist', async () => {
     const data = [
       makeWellness({ id: '1', date: '2026-01-10' }),
       makeWellness({ id: '2', date: '2026-01-11' }),
     ]
     render(<WellnessTrend wellness={data} />)
-    expect(screen.getByTestId('line-chart')).toBeInTheDocument()
+    expect(await screen.findByTestId('line-chart')).toBeInTheDocument()
     expect(screen.queryByText(/資料累積中/)).not.toBeInTheDocument()
   })
 
-  it('renders three line series for sleep, energy, mood', () => {
+  it('renders three line series for sleep, energy, mood', async () => {
     const data = [
       makeWellness({ id: '1', date: '2026-01-10' }),
       makeWellness({ id: '2', date: '2026-01-11' }),
     ]
     render(<WellnessTrend wellness={data} />)
-    expect(screen.getByTestId('line-睡眠品質')).toBeInTheDocument()
+    // 圖表改 next/dynamic 延後載入 → 用 findBy 等它掛上
+    expect(await screen.findByTestId('line-睡眠品質')).toBeInTheDocument()
     expect(screen.getByTestId('line-精力水平')).toBeInTheDocument()
     expect(screen.getByTestId('line-心情')).toBeInTheDocument()
   })
 
-  it('filters out entries where all metrics are null', () => {
+  it('filters out entries where all metrics are null', async () => {
     const data = [
       makeWellness({ id: '1', date: '2026-01-10' }),
       makeWellness({ id: '2', date: '2026-01-11', sleep_quality: null, energy_level: null, mood: null }),
       makeWellness({ id: '3', date: '2026-01-12' }),
     ]
     render(<WellnessTrend wellness={data} />)
-    const chart = screen.getByTestId('line-chart')
+    const chart = await screen.findByTestId('line-chart')
     // Only 2 valid data points
     expect(chart.getAttribute('data-count')).toBe('2')
   })
