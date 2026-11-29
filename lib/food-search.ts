@@ -28,6 +28,17 @@ export interface CommonFoodGroup {
   ids: string[]
 }
 
+/** 份量單位（data/libraries/food-units.json，key＝source_id）：label＝「1 碗」、g＝換算克數、src＝來源 */
+export interface FoodUnit {
+  label: string
+  g: number
+  /** 衛福部食物代換表／食藥署每單位重／V3 估計（可帶括號說明） */
+  src: string
+}
+
+/** src 是 V3 自己估的（介面標「約」） */
+export const isEstimatedUnit = (u: Pick<FoodUnit, 'src'>) => u.src.startsWith('V3 估計')
+
 /** 搜尋結果：被常用名置頂的會帶 commonLabel（日常名） */
 export type FoodHit = FoodItem & { commonLabel?: string }
 

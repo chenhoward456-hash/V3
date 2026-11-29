@@ -16,38 +16,48 @@ const supabase = createServiceSupabase()
 
 export async function GET(request: NextRequest) {
   try {
-    // Rate limit: 每分鐘 30 次（公開端點）
+    // 兩道限流（per-IP、per-code）+ get_client_dashboard RPC 原本串行三次網路來回；
+    // 格式驗證通過後改成三者平行跑。回應語意不變：依序檢查 IP 限流 → code 限流 → RPC 錯誤，
+    // 任一限流不過仍回 429（此時 RPC 結果直接丟棄）。用 allSettled 讓「誰丟例外」的優先序也跟原本串行一致。
     const ip = getClientIP(request)
-    const { allowed } = await rateLimit(`clients-get:${ip}`, 30, 60_000)
-    if (!allowed) {
-      return createErrorResponse('請求過於頻繁，請稍後再試', 429)
-    }
 
     // 獲取請求參數
     const { searchParams } = new URL(request.url)
     const clientId = searchParams.get('clientId')
 
-    if (!clientId) {
-      return createErrorResponse('缺少客戶 ID', 400)
-    }
-
     // 驗證 clientId 格式：實際 code 是 8–12 字 base64url，收緊下限降低枚舉/誤命中面
-    if (!/^[a-zA-Z0-9_-]{8,20}$/.test(clientId)) {
-      return createErrorResponse('無效的客戶 ID 格式', 400)
-    }
-
-    // 第二層限流：對「單一 code」也設限，擋住換 IP/代理對同一碼狂打探測（per-IP 限流擋不到）
-    const { allowed: codeAllowed } = await rateLimit(`clients-get-code:${clientId}`, 60, 60_000)
-    if (!codeAllowed) {
-      return createErrorResponse('請求過於頻繁，請稍後再試', 429)
+    if (!clientId || !/^[a-zA-Z0-9_-]{8,20}$/.test(clientId)) {
+      // 格式不過：維持原本順序，先過 per-IP 限流（每分鐘 30 次，公開端點）再回 400
+      const { allowed } = await rateLimit(`clients-get:${ip}`, 30, 60_000)
+      if (!allowed) {
+        return createErrorResponse('請求過於頻繁，請稍後再試', 429)
+      }
+      return createErrorResponse(clientId ? '無效的客戶 ID 格式' : '缺少客戶 ID', 400)
     }
 
     // 首屏資料一次撈完：改用單一 RPC get_client_dashboard，把原本 ~9 支跨區 PostgREST 請求
     // (東京函式↔孟買DB 每支各一次來回) 合併成 1 支。資料抓取進 RPC（含 lab_results 白名單、各表 flag/日期窗、
     // 30天/90筆上限，與原本逐支查詢完全一致，筆數已對 live prod 驗過）；gate/去 PII/濾 active 補品等
     // 業務邏輯仍留在這裡，行為不變。
-    const { data: dash, error: dashError } = await supabase
-      .rpc('get_client_dashboard', { p_code: clientId })
+    const [ipLimit, codeLimit, rpcResult] = await Promise.allSettled([
+      // Rate limit: 每分鐘 30 次（公開端點）
+      rateLimit(`clients-get:${ip}`, 30, 60_000),
+      // 第二層限流：對「單一 code」也設限，擋住換 IP/代理對同一碼狂打探測（per-IP 限流擋不到）
+      rateLimit(`clients-get-code:${clientId}`, 60, 60_000),
+      // async 包一層：rpc 若同步丟例外也轉成 rejected，維持「限流優先於 RPC 錯誤」
+      (async () => supabase.rpc('get_client_dashboard', { p_code: clientId }))(),
+    ])
+
+    if (ipLimit.status === 'rejected') throw ipLimit.reason
+    if (!ipLimit.value.allowed) {
+      return createErrorResponse('請求過於頻繁，請稍後再試', 429)
+    }
+    if (codeLimit.status === 'rejected') throw codeLimit.reason
+    if (!codeLimit.value.allowed) {
+      return createErrorResponse('請求過於頻繁，請稍後再試', 429)
+    }
+    if (rpcResult.status === 'rejected') throw rpcResult.reason
+    const { data: dash, error: dashError } = rpcResult.value
 
     if (dashError) {
       logger.error('GET /api/clients rpc error', dashError)

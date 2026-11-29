@@ -231,7 +231,7 @@ export default function DailyWellness({ todayWellness, clientId, date, healthMod
                     }`}
                   >
                     <span className="text-xl leading-none mb-1">{emoji}</span>
-                    <span className={`text-[11px] font-medium ${selected ? 'text-primary-100' : 'text-gray-400'}`}>{optLabel}</span>
+                    <span className={`text-xs font-medium ${selected ? 'text-primary-100' : 'text-gray-400'}`}>{optLabel}</span>
                   </button>
                 )
               })}
@@ -273,7 +273,7 @@ export default function DailyWellness({ todayWellness, clientId, date, healthMod
                             }`}
                           >
                             <span className="text-xl leading-none mb-1">{emoji}</span>
-                            <span className={`text-[11px] font-medium ${selected ? 'text-primary-100' : 'text-gray-400'}`}>{optLabel}</span>
+                            <span className={`text-xs font-medium ${selected ? 'text-primary-100' : 'text-gray-400'}`}>{optLabel}</span>
                           </button>
                         )
                       })}
@@ -328,7 +328,7 @@ export default function DailyWellness({ todayWellness, clientId, date, healthMod
                 />
                 <div className="flex-1">
                   <p className="text-sm font-medium text-gray-700">恢復分數 <span className="text-gray-400 font-normal">(0-100)</span></p>
-                  <p className="text-[11px] text-gray-400 mt-0.5">
+                  <p className="text-xs text-gray-400 mt-0.5">
                     WHOOP Recovery / Oura Readiness / Garmin Body Battery
                   </p>
                 </div>
@@ -347,12 +347,12 @@ export default function DailyWellness({ todayWellness, clientId, date, healthMod
 
             {/* 進階：個別生理指標（可展開） */}
             <details className="group">
-              <summary className="text-[11px] text-gray-400 cursor-pointer hover:text-gray-600 transition-colors list-none flex items-center gap-1">
-                <span className="group-open:rotate-90 transition-transform text-[11px]">▶</span>
+              <summary className="text-xs text-gray-400 cursor-pointer hover:text-gray-600 transition-colors list-none flex items-center gap-1">
+                <span className="group-open:rotate-90 transition-transform text-xs">▶</span>
                 進階：填寫個別生理數據（選填）
               </summary>
               {form.device_recovery_score != null && (
-                <p className="text-[11px] text-amber-600 bg-amber-50 rounded-lg px-2 py-1.5 mt-2">
+                <p className="text-xs text-amber-600 bg-amber-50 rounded-lg px-2 py-1.5 mt-2">
                   已填恢復分數，以下指標不會影響營養建議計算
                 </p>
               )}
@@ -432,7 +432,7 @@ export default function DailyWellness({ todayWellness, clientId, date, healthMod
                 {form.period_start ? '已標記' : '點擊標記'}
               </span>
             </button>
-            <p className="text-[11px] text-gray-400 mt-1 px-1">
+            <p className="text-xs text-gray-400 mt-1 px-1">
               標記經期第一天，系統會自動排除荷爾蒙造成的體重浮動
             </p>
           </div>

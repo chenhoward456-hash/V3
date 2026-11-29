@@ -2,9 +2,12 @@ import { describe, it, expect } from 'vitest'
 import foodsData from '@/data/libraries/foods-tfda.json'
 import exercisesData from '@/data/libraries/exercises.json'
 import commonData from '@/data/libraries/food-common.json'
+import unitsData from '@/data/libraries/food-units.json'
 import {
   searchFoods,
   type CommonFoodGroup,
+  type FoodUnit,
+  isEstimatedUnit,
   suggestExercises,
   normalizeQuery,
   scaleFood,
@@ -15,6 +18,7 @@ import {
 const FOODS = foodsData as unknown as FoodItem[]
 const EXERCISES = exercisesData as unknown as ExerciseItem[]
 const COMMON = commonData as unknown as CommonFoodGroup[]
+const UNITS = unitsData as unknown as Record<string, FoodUnit[]>
 
 const f = (id: string, name: string, extra: Partial<FoodItem> = {}): FoodItem => ({
   id, name, aliases: [], kcal: 100, protein: 10, carbs: 10, fat: 1, ...extra,
@@ -84,8 +88,8 @@ describe('searchFoods', () => {
 describe('常用名對照置頂（food-common.json）', () => {
   const s = (q: string) => searchFoods(FOODS, q, undefined, COMMON)
 
-  it('32 組、ids 都存在於食物庫', () => {
-    expect(COMMON).toHaveLength(32)
+  it('104 組、ids 都存在於食物庫', () => {
+    expect(COMMON).toHaveLength(104)
     const ids = new Set(FOODS.map(x => x.id))
     for (const g of COMMON) for (const id of g.ids) expect(ids.has(id)).toBe(true)
   })
@@ -105,15 +109,55 @@ describe('常用名對照置頂（food-common.json）', () => {
     expect(s('肉').length).toBe(20)
   })
 
-  it('沒命中對照的查詢（芋頭）：結果與不帶對照相同、沒有 commonLabel', () => {
+  it('擴充後的日常用語：吐司、麵、蚵仔、台灣鯛、核桃、豆漿', () => {
+    expect(s('吐司')[0]).toMatchObject({ name: '土司' })
+    expect(s('麵')[0]).toMatchObject({ name: '乾麵條' })
+    expect(s('蚵仔')[0]).toMatchObject({ name: '真牡蠣平均值' })
+    expect(s('台灣鯛')[0]).toMatchObject({ name: '尼羅口孵非鯽(去皮)' })
+    // 「核桃」完全相符核桃組，不能被「堅果」組（腰果在前）搶走
+    expect(s('核桃')[0]).toMatchObject({ name: '生核桃', commonLabel: '核桃' })
+    expect(s('核桃')[0].name).not.toBe('原味腰果')
+    expect(s('豆漿')[0]).toMatchObject({ id: 'H1150201', name: '豆漿(無糖)' })
+  })
+
+  it('芋頭：第一筆是「芋頭」本身、不重複、≤ 20 筆', () => {
     const r = s('芋頭')
-    expect(r.map(x => x.id)).toEqual(searchFoods(FOODS, '芋頭').map(x => x.id))
+    expect(r[0]).toMatchObject({ name: '芋頭' })
+    expect(new Set(r.map(x => x.id)).size).toBe(r.length)
+    expect(r.length).toBeLessThanOrEqual(20)
+    expect(r.every(x => [x.name, ...x.aliases].some(t => t.includes('芋')) || x.commonLabel)).toBe(true)
+  })
+
+  it('沒命中對照的查詢：結果與不帶對照相同、沒有 commonLabel', () => {
+    const r = s('檳榔心芋')
+    expect(r.map(x => x.id)).toEqual(searchFoods(FOODS, '檳榔心芋').map(x => x.id))
     expect(r.every(x => x.commonLabel === undefined)).toBe(true)
   })
 
   it('同分時「平均值」品項優先、再來名稱短的', () => {
     const list = [f('long', '芒果甲乙'), f('short', '芒果甲'), f('avg', '芒果平均值')]
     expect(searchFoods(list, '芒').map(x => x.id)).toEqual(['avg', 'short', 'long'])
+  })
+})
+
+describe('food-units.json', () => {
+  it('key 都存在於食物庫、每個單位 g > 0、src 是三種來源之一', () => {
+    const ids = new Set(FOODS.map(x => x.id))
+    for (const [id, list] of Object.entries(UNITS)) {
+      expect(ids.has(id)).toBe(true)
+      expect(list.length).toBeGreaterThan(0)
+      for (const u of list) {
+        expect(u.g).toBeGreaterThan(0)
+        expect(u.label.length).toBeGreaterThan(0)
+        expect(/^(衛福部食物代換表|食藥署每單位重|V3 估計)/.test(u.src)).toBe(true)
+      }
+    }
+    expect(UNITS['A0550601'][0]).toEqual({ label: '1 碗', g: 160, src: '衛福部食物代換表' })
+  })
+  it('isEstimatedUnit：V3 估計開頭（含括號說明）才算', () => {
+    expect(isEstimatedUnit({ src: 'V3 估計' })).toBe(true)
+    expect(isEstimatedUnit({ src: 'V3 估計（市售盒裝約 300g）' })).toBe(true)
+    expect(isEstimatedUnit({ src: '衛福部食物代換表' })).toBe(false)
   })
 })
 

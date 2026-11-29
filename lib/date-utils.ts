@@ -71,3 +71,12 @@ export function taiwanDateAgo(days: number, from: Date = new Date()): string {
 export function taiwanDateAhead(days: number, from: Date = new Date()): string {
   return taiwanDateAgo(-days, from)
 }
+
+const WEEKDAY_ZH = ['日', '一', '二', '三', '四', '五', '六']
+
+/** 台北日期（YYYY-MM-DD）→「11/29（日）」 */
+export function formatTaiwanMonthDayWeekday(d: string): string {
+  const dt = new Date(`${d}T00:00:00+08:00`)
+  const wd = WEEKDAY_ZH[new Date(dt.getTime() + 8 * 3600_000).getUTCDay()]
+  return `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}（${wd}）`
+}

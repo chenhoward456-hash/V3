@@ -479,6 +479,7 @@ export default function NutritionToday({
           onSubmitMeal={submitMeal}
           onSubmitRough={submitRough}
           simpleMode={simpleMode}
+          clientId={clientId}
         />
       )}
     </div>

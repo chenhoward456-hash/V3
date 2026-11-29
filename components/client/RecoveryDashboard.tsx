@@ -233,7 +233,7 @@ export default function RecoveryDashboard({ clientId, recentWellness, trainingPl
       <div className="p-4 pb-3">
         <div className="flex items-center justify-between mb-3">
           <p className="text-base font-semibold text-gray-900">今天的恢復</p>
-          <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${config.color} ${config.ring} ring-1`}>
+          <span className={`text-xs whitespace-nowrap shrink-0 font-bold px-2 py-0.5 rounded-full ${config.color} ${config.ring} ring-1`}>
             {config.label}
           </span>
         </div>
@@ -245,23 +245,23 @@ export default function RecoveryDashboard({ clientId, recentWellness, trainingPl
             <div className="min-w-0">
               <p className={`text-sm font-bold leading-snug ${verdict.text}`}>{verdict.headline}</p>
               {isScheduledDeloadWeek && (
-                <p className="text-[11px] text-gray-500 mt-0.5 leading-snug">本週為減量週，課表已調整</p>
+                <p className="text-xs text-gray-500 mt-0.5 leading-snug">本週為減量週，課表已調整</p>
               )}
               <p className="text-xs text-gray-600 mt-0.5 leading-snug">{verdict.trainRx}</p>
-              {driverLine && <p className="text-[11px] text-gray-500 mt-0.5 leading-snug">主要因為：{driverLine}</p>}
+              {driverLine && <p className="text-xs text-gray-500 mt-0.5 leading-snug">主要因為：{driverLine}</p>}
             </div>
           </div>
           {/* 7 天感受趨勢迷你圖 */}
           {trend7.length >= 3 && (
             <div className="flex items-end gap-1 mt-2.5 pt-2.5 border-t border-black/5">
-              <span className="text-[11px] text-gray-400 mr-1 self-center">近 7 天</span>
+              <span className="text-xs text-gray-400 mr-1 self-center">近 7 天</span>
               {trend7.map((d, i) => (
                 <div key={i} className="flex-1 flex flex-col items-center justify-end" style={{ height: 24 }} title={`${d.date.slice(5)}：${d.avg.toFixed(1)}/5`}>
                   <div className={`w-full rounded-sm ${d.avg >= 4 ? 'bg-emerald-400' : d.avg >= 3 ? 'bg-amber-400' : 'bg-rose-400'}`}
                     style={{ height: `${Math.max(10, (d.avg / 5) * 100)}%` }} />
                 </div>
               ))}
-              <span className={`text-[11px] ml-1 self-center font-medium ${trendDir > 0.3 ? 'text-emerald-600' : trendDir < -0.3 ? 'text-rose-600' : 'text-gray-400'}`}>
+              <span className={`text-xs ml-1 self-center font-medium ${trendDir > 0.3 ? 'text-emerald-600' : trendDir < -0.3 ? 'text-rose-600' : 'text-gray-400'}`}>
                 {trendDir > 0.3 ? '↗ 回升' : trendDir < -0.3 ? '↘ 下降' : '→ 持平'}
               </span>
             </div>
@@ -284,8 +284,8 @@ export default function RecoveryDashboard({ clientId, recentWellness, trainingPl
             </svg>
             <div className="absolute inset-0 flex flex-col items-center justify-center">
               <span className="text-xl font-bold text-gray-900">{data.score}</span>
-              <span className="text-[11px] text-gray-400">/ 100</span>
-              <span className="text-[11px] text-gray-400">系統綜合評估</span>
+              <span className="text-xs text-gray-400">/ 100</span>
+              <span className="text-xs text-gray-400">系統綜合評估</span>
             </div>
           </div>
 
@@ -328,7 +328,7 @@ export default function RecoveryDashboard({ clientId, recentWellness, trainingPl
       <>
           <button
             onClick={() => setExpanded(!expanded)}
-            className="w-full px-4 py-2 text-[11px] text-gray-400 hover:text-gray-600 transition-colors flex items-center justify-center gap-1 border-t border-gray-50"
+            className="w-full px-4 py-2 text-xs text-gray-400 hover:text-gray-600 transition-colors flex items-center justify-center gap-1 border-t border-gray-50"
           >
             {expanded ? '收合詳細分析' : '查看詳細分析（五大系統 / 負荷）'}
             <svg
@@ -351,7 +351,7 @@ export default function RecoveryDashboard({ clientId, recentWellness, trainingPl
               {/* ACWR 區塊 */}
               {data.overtrainingRisk.acwr !== null && (
                 <div>
-                  <p className="text-[11px] font-medium text-gray-500 mb-1.5">急慢性負荷比 (ACWR)</p>
+                  <p className="text-xs font-medium text-gray-500 mb-1.5">急慢性負荷比 (ACWR)</p>
                   <div className="relative h-3 bg-gray-100 rounded-full overflow-hidden">
                     {/* 安全區 0.8-1.3 綠色背景 */}
                     <div
@@ -369,9 +369,9 @@ export default function RecoveryDashboard({ clientId, recentWellness, trainingPl
                     />
                   </div>
                   <div className="flex justify-between mt-1">
-                    <span className="text-[11px] text-gray-400">0</span>
-                    <span className="text-[11px] text-emerald-600">安全區 0.8–1.3</span>
-                    <span className="text-[11px] text-gray-400">2.0</span>
+                    <span className="text-xs text-gray-400">0</span>
+                    <span className="text-xs text-emerald-600">安全區 0.8–1.3</span>
+                    <span className="text-xs text-gray-400">2.0</span>
                   </div>
                   <p className="text-xs text-gray-600 mt-1">
                     當前 ACWR: <span className="font-semibold">{data.overtrainingRisk.acwr.toFixed(2)}</span>
@@ -387,17 +387,17 @@ export default function RecoveryDashboard({ clientId, recentWellness, trainingPl
               {/* HRV/RHR z-score */}
               {(data.autonomicBalance.hrvZScore !== null || data.autonomicBalance.rhrZScore !== null) && (
                 <div>
-                  <p className="text-[11px] font-medium text-gray-500 mb-1.5">相對基線 (z-score)</p>
+                  <p className="text-xs font-medium text-gray-500 mb-1.5">相對基線 (z-score)</p>
                   <div className="grid grid-cols-2 gap-2">
                     {data.autonomicBalance.hrvZScore !== null && (
                       <div className="bg-primary-50 rounded-lg p-2 text-center">
-                        <p className="text-[11px] text-primary-500">HRV</p>
+                        <p className="text-xs text-primary-500">HRV</p>
                         <p className={`text-sm font-bold ${
                           data.autonomicBalance.hrvZScore >= 0 ? 'text-emerald-600' : 'text-rose-600'
                         }`}>
                           {data.autonomicBalance.hrvZScore > 0 ? '+' : ''}{data.autonomicBalance.hrvZScore.toFixed(1)}
                         </p>
-                        <p className="text-[11px] text-gray-400">
+                        <p className="text-xs text-gray-400">
                           {data.autonomicBalance.hrvTrend === 'rising' ? '上升趨勢' :
                            data.autonomicBalance.hrvTrend === 'declining' ? '下降趨勢' :
                            data.autonomicBalance.hrvTrend === 'stable' ? '穩定' : '--'}
@@ -406,13 +406,13 @@ export default function RecoveryDashboard({ clientId, recentWellness, trainingPl
                     )}
                     {data.autonomicBalance.rhrZScore !== null && (
                       <div className="bg-rose-50 rounded-lg p-2 text-center">
-                        <p className="text-[11px] text-rose-400">RHR</p>
+                        <p className="text-xs text-rose-400">RHR</p>
                         <p className={`text-sm font-bold ${
                           data.autonomicBalance.rhrZScore <= 0 ? 'text-emerald-600' : 'text-rose-600'
                         }`}>
                           {data.autonomicBalance.rhrZScore > 0 ? '+' : ''}{data.autonomicBalance.rhrZScore.toFixed(1)}
                         </p>
-                        <p className="text-[11px] text-gray-400">
+                        <p className="text-xs text-gray-400">
                           {data.autonomicBalance.rhrTrend === 'rising' ? '上升趨勢' :
                            data.autonomicBalance.rhrTrend === 'declining' ? '下降趨勢' :
                            data.autonomicBalance.rhrTrend === 'stable' ? '穩定' : '--'}
@@ -426,10 +426,10 @@ export default function RecoveryDashboard({ clientId, recentWellness, trainingPl
               {/* 判斷依據 */}
               {data.reasons.length > 0 && (
                 <div>
-                  <p className="text-[11px] font-medium text-gray-500 mb-1">判斷依據</p>
+                  <p className="text-xs font-medium text-gray-500 mb-1">判斷依據</p>
                   <div className="space-y-0.5">
                     {data.reasons.slice(0, 5).map((reason, i) => (
-                      <p key={i} className="text-[11px] text-gray-400 leading-relaxed">
+                      <p key={i} className="text-xs text-gray-400 leading-relaxed">
                         · {reason}
                       </p>
                     ))}

@@ -550,6 +550,61 @@ describe('GET /api/clients', () => {
     expect(json.error).toMatch(/頻繁/)
   })
 
+  // 限流與 RPC 平行跑：RPC 就算成功拿到資料，限流不過仍必須回 429、不能把資料吐出去
+  it('returns 429 when per-IP limit fails even if the RPC succeeds in parallel', async () => {
+    const { rateLimit } = await import('@/lib/auth-middleware')
+    vi.mocked(rateLimit).mockResolvedValueOnce({ allowed: false, remaining: 0 })
+    mockRpc.mockReturnValue({ data: buildDashboard({ id: 'c1', unique_code: 'abcd1234', is_active: true }), error: null })
+
+    const req = buildGetRequest('http://localhost/api/clients?clientId=abcd1234')
+    const res = await GET(req)
+    const json = await res.json()
+
+    expect(res.status).toBe(429)
+    expect(json.error).toMatch(/頻繁/)
+    expect(json.data).toBeUndefined()
+    // 三者同時發出：限流沒過時 RPC 也已經被呼叫（平行），但結果被丟棄
+    expect(mockRpc).toHaveBeenCalledWith('get_client_dashboard', { p_code: 'abcd1234' })
+  })
+
+  it('returns 429 when per-code limit fails even if the RPC succeeds in parallel', async () => {
+    const { rateLimit } = await import('@/lib/auth-middleware')
+    vi.mocked(rateLimit)
+      .mockResolvedValueOnce({ allowed: true, remaining: 29 }) // per-IP 過
+      .mockResolvedValueOnce({ allowed: false, remaining: 0 }) // per-code 不過
+    mockRpc.mockReturnValue({ data: buildDashboard({ id: 'c1', unique_code: 'abcd1234', is_active: true }), error: null })
+
+    const req = buildGetRequest('http://localhost/api/clients?clientId=abcd1234')
+    const res = await GET(req)
+    const json = await res.json()
+
+    expect(res.status).toBe(429)
+    expect(json.data).toBeUndefined()
+    expect(vi.mocked(rateLimit)).toHaveBeenCalledWith('clients-get-code:abcd1234', 60, 60_000)
+  })
+
+  it('rate limit takes priority over an RPC error', async () => {
+    const { rateLimit } = await import('@/lib/auth-middleware')
+    vi.mocked(rateLimit).mockResolvedValueOnce({ allowed: false, remaining: 0 })
+    mockRpc.mockImplementationOnce(() => { throw new Error('db down') })
+
+    const req = buildGetRequest('http://localhost/api/clients?clientId=abcd1234')
+    const res = await GET(req)
+
+    expect(res.status).toBe(429)
+  })
+
+  it('still applies per-IP limit before returning 400 for a bad clientId', async () => {
+    const { rateLimit } = await import('@/lib/auth-middleware')
+    vi.mocked(rateLimit).mockResolvedValueOnce({ allowed: false, remaining: 0 })
+
+    const req = buildGetRequest('http://localhost/api/clients')
+    const res = await GET(req)
+
+    expect(res.status).toBe(429)
+    expect(mockRpc).not.toHaveBeenCalled()
+  })
+
   it('returns 500 when an unexpected error is thrown (catch block)', async () => {
     mockRpc.mockImplementationOnce(() => {
       throw new Error('unexpected crash')

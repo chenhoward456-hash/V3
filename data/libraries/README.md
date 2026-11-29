@@ -11,9 +11,20 @@
 - 有些欄位是 `null`（資料集未提供，例：糖類的蛋白質），加進一餐時當 0。
 - 搜尋：`lib/food-search.ts`（`/api/foods/search`）。
 
-## food-common.json — 常用名對照（V3 自編，32 組，不是食藥署資料）
+## food-common.json — 常用名對照（V3 自編，104 組，不是食藥署資料）
 
 - 欄位：`label`（日常名）、`terms`（觸發詞）、`ids`（對應 foods-tfda.json 的 `id`）。查詢字等於某個 term 或是 term 的開頭 → 該組依序置頂，介面第一行顯示日常名（例：「去皮清肉(肉雞)」顯示為「雞胸肉」）。
+
+## food-units.json — 份量單位（51 個品項）
+
+- 格式：key＝foods-tfda.json 的 `id`（source_id），值＝`[{ label, g, src }]`。例：`"A0550601": [{ "label": "1 碗", "g": 160, "src": "衛福部食物代換表" }, { "label": "半碗", "g": 80, … }]`。
+- `src`（來源）：`衛福部食物代換表`／`食藥署每單位重`／`V3 估計`（V3 自己估的，可帶括號說明，例：「V3 估計（市售盒裝約 300g）」）。介面上 `V3 估計` 開頭的單位會在換算克數旁標「約」。
+- 用法：`/api/foods/search` 每筆有單位才多帶 `units`；記一餐選了食物後先給單位膠囊（預設第一個、數量 1、±0.5），一律可切「用克數」。換算後仍以克數 × 每 100g 算 P/C/F。
+
+## 自訂食物（不在這個資料夾）
+
+- 學員自己新增的食物只存在該手機的瀏覽器 localStorage（`v3:customFoods:<clientId>`，最多 50 筆），邏輯在 `lib/custom-foods.ts`。數值是「每份」P/C/F（kcal 沒填用 P×4+C×4+F×9）。
+- `migrations/20261130b_client_custom_foods.sql` 尚未套用；套用後再搬到 DB。
 
 ## exercises.json — 178 個常用動作
 

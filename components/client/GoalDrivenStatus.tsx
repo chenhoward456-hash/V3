@@ -129,14 +129,14 @@ export default function GoalDrivenStatus({ clientId, code, isTrainingDay, onMuta
     <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 mb-4">
       <div className="flex items-center justify-between mb-2">
         <p className="text-sm font-semibold text-amber-800">血檢指標異常</p>
-        <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-700">
+        <span className="text-xs whitespace-nowrap shrink-0 font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-700">
           就緒 {gate.readinessScore}/100
         </span>
       </div>
       {(gate.labFlags ?? []).length > 0 && (
         <div className="flex flex-wrap gap-1.5 mb-2">
           {gate.labFlags.map((flag: string, i: number) => (
-            <span key={i} className="text-[11px] bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full font-medium">
+            <span key={i} className="text-xs bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full font-medium">
               {flag}
             </span>
           ))}
@@ -184,19 +184,19 @@ export default function GoalDrivenStatus({ clientId, code, isTrainingDay, onMuta
           {dl && (
             <div className="grid grid-cols-3 gap-2 mt-3">
               <div className="bg-slate-50 rounded-xl p-3 text-center">
-                <p className="text-[11px] text-gray-400">還需減</p>
+                <p className="text-xs text-gray-400">還需減</p>
                 <p className="text-lg font-bold text-gray-900 tabular-nums">{dl.weightToLose}</p>
-                <p className="text-[11px] text-gray-400">kg</p>
+                <p className="text-xs text-gray-400">kg</p>
               </div>
               <div className="bg-slate-50 rounded-xl p-3 text-center">
-                <p className="text-[11px] text-gray-400">剩餘</p>
+                <p className="text-xs text-gray-400">剩餘</p>
                 <p className="text-lg font-bold text-gray-900 tabular-nums">{dl.daysLeft}</p>
-                <p className="text-[11px] text-gray-400">天</p>
+                <p className="text-xs text-gray-400">天</p>
               </div>
               <div className="bg-slate-50 rounded-xl p-3 text-center">
-                <p className="text-[11px] text-gray-400">TDEE</p>
+                <p className="text-xs text-gray-400">TDEE</p>
                 <p className="text-lg font-bold text-gray-900 tabular-nums">{data.estimatedTDEE || '--'}</p>
-                <p className="text-[11px] text-gray-400">kcal</p>
+                <p className="text-xs text-gray-400">kcal</p>
               </div>
             </div>
           )}
@@ -206,7 +206,7 @@ export default function GoalDrivenStatus({ clientId, code, isTrainingDay, onMuta
                 系統偵測：可考慮安排 {data.refeedDays} 天 Refeed
               </p>
               <p className="text-xs text-amber-700">{data.refeedReason}</p>
-              <p className="text-[11px] text-amber-600 mt-1">
+              <p className="text-xs text-amber-600 mt-1">
                 今日碳水提升至維持熱量（4-6g/kg），脂肪降低，蛋白質維持。
               </p>
             </div>
@@ -251,7 +251,7 @@ export default function GoalDrivenStatus({ clientId, code, isTrainingDay, onMuta
       {/* 標題 */}
       <div className="flex items-center justify-between mb-4">
         <h2 className="text-lg font-bold text-gray-900">目標體重計畫</h2>
-        <span className={`text-[11px] font-bold px-2.5 py-1 rounded-full ${
+        <span className={`text-xs whitespace-nowrap shrink-0 font-bold px-2.5 py-1 rounded-full ${
           isAheadOfSchedule ? 'bg-primary-100 text-primary-700' : colors.badge
         }`}>
           {isAheadOfSchedule ? '進度超前' : safetyLabels[dl.safetyLevel || 'normal']}
@@ -261,43 +261,43 @@ export default function GoalDrivenStatus({ clientId, code, isTrainingDay, onMuta
       {/* 核心數據 */}
       <div className="grid grid-cols-3 gap-2 mb-3">
         <div className="bg-slate-50 rounded-xl p-3 text-center">
-          <p className="text-[11px] text-gray-400">{dl.prePeakEntryWeight ? '飲食需減' : '還需減'}</p>
+          <p className="text-xs text-gray-400">{dl.prePeakEntryWeight ? '飲食需減' : '還需減'}</p>
           <p className="text-xl font-bold text-gray-900 tabular-nums">{dl.dietWeightToLose ?? dl.weightToLose}</p>
-          <p className="text-[11px] text-gray-400">kg</p>
+          <p className="text-xs text-gray-400">kg</p>
         </div>
         <div className="bg-slate-50 rounded-xl p-3 text-center">
-          <p className="text-[11px] text-gray-400">剩餘天數</p>
+          <p className="text-xs text-gray-400">剩餘天數</p>
           <p className="text-xl font-bold text-gray-900 tabular-nums">{dl.daysLeft}</p>
-          <p className="text-[11px] text-gray-400">天</p>
+          <p className="text-xs text-gray-400">天</p>
         </div>
         <div className="bg-slate-50 rounded-xl p-3 text-center">
-          <p className="text-[11px] text-gray-400">每日赤字</p>
+          <p className="text-xs text-gray-400">每日赤字</p>
           <p className={`text-xl font-bold tabular-nums ${dl.requiredDailyDeficit > 750 ? 'text-rose-600' : dl.requiredDailyDeficit > 500 ? 'text-amber-600' : 'text-emerald-600'}`}>
             {dl.requiredDailyDeficit}
           </p>
-          <p className="text-[11px] text-gray-400">kcal</p>
+          <p className="text-xs text-gray-400">kcal</p>
         </div>
       </div>
 
       {/* Peak Week 體重拆分（備賽專用） */}
       {dl.prePeakEntryWeight && dl.peakWeekExpectedLoss && (
         <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 mb-4">
-          <p className="text-[11px] font-semibold text-slate-600 mb-1.5">Peak Week 體重拆分</p>
+          <p className="text-xs font-semibold text-slate-600 mb-1.5">Peak Week 體重拆分</p>
           <div className="grid grid-cols-3 gap-2 text-center text-xs">
             <div>
-              <p className="text-[11px] text-gray-400">PW 入場目標</p>
+              <p className="text-xs text-gray-400">PW 入場目標</p>
               <p className="font-bold text-slate-900 tabular-nums">{dl.prePeakEntryWeight} kg</p>
             </div>
             <div>
-              <p className="text-[11px] text-gray-400">PW 自然波動</p>
+              <p className="text-xs text-gray-400">PW 自然波動</p>
               <p className="font-bold text-slate-900 tabular-nums">-{dl.peakWeekExpectedLoss} kg</p>
             </div>
             <div>
-              <p className="text-[11px] text-gray-400">上台目標</p>
+              <p className="text-xs text-gray-400">上台目標</p>
               <p className="font-bold text-gray-900 tabular-nums">{targetWeightValue ? `${targetWeightValue} kg` : '—'}</p>
             </div>
           </div>
-          <p className="text-[11px] text-slate-400 mt-1.5 text-center">
+          <p className="text-xs text-slate-400 mt-1.5 text-center">
             自然波動預估（{((dl.peakWeekWaterCutPct || 0.005) * 100).toFixed(1)}% BW）— 乾相靠賽前減脂，非水分操作
           </p>
         </div>
@@ -331,7 +331,7 @@ export default function GoalDrivenStatus({ clientId, code, isTrainingDay, onMuta
               <span className={`inline-block w-2 h-2 rounded-full mr-1.5 ${ms.level === 'high' ? 'bg-rose-500' : isLow ? 'bg-emerald-500' : 'bg-amber-500'}`} />
               代謝壓力：<span className="tabular-nums">{ms.score}</span>/100
             </p>
-            <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${badge}`}>
+            <span className={`text-xs whitespace-nowrap shrink-0 font-bold px-2 py-0.5 rounded-full ${badge}`}>
               {badgeText}
             </span>
           </div>
@@ -349,12 +349,12 @@ export default function GoalDrivenStatus({ clientId, code, isTrainingDay, onMuta
                   <div className={`h-1 rounded-full ${value / max >= 0.7 ? 'bg-rose-400' : value / max >= 0.4 ? 'bg-amber-400' : 'bg-emerald-400'}`}
                     style={{ width: `${Math.round(value / max * 100)}%` }} />
                 </div>
-                <p className="text-[11px] text-gray-400">{label}</p>
+                <p className="text-xs text-gray-400">{label}</p>
               </div>
             ))}
           </div>
           {/* 建議句：continue / monitor 也明確說出來，不再讓人「不知道壓到何時」*/}
-          <p className="text-[11px] text-gray-600 leading-relaxed">
+          <p className="text-xs text-gray-600 leading-relaxed">
             {ms.recommendation === 'continue' && '目前維持即可 — 壓力低、減脂節奏健康，安心繼續。'}
             {ms.recommendation === 'monitor' && '持續監控中 — 壓力中等但尚未到回碳門檻。'}
             {ms.recommendation === 'refeed_1day' && `建議安排 1 天 strategic refeed（碳水 ${ms.refeedCarbGPerKg}g/kg，脂肪壓低，蛋白質維持）`}
@@ -364,10 +364,10 @@ export default function GoalDrivenStatus({ clientId, code, isTrainingDay, onMuta
           {/* 翻牌條件：還沒到回碳時，收進 details，點開才看細節 */}
           {(ms.recommendation === 'continue' || ms.recommendation === 'monitor') && (
             <details className="mt-2 pt-2 border-t border-slate-200">
-              <summary className="text-[11px] text-gray-500 cursor-pointer select-none">
+              <summary className="text-xs text-gray-500 cursor-pointer select-none">
                 距離建議回碳還差 <span className="font-bold text-gray-700">{toRefeed}</span> 分 · 觸發條件
               </summary>
-              <p className="text-[11px] text-gray-500 leading-relaxed mt-1.5">
+              <p className="text-xs text-gray-500 leading-relaxed mt-1.5">
                 會在以下任一情況觸發：連續停滯 ≥2 週、近 7 天能量平均 ≤2.5、連續低碳(&lt;150g) ≥5 天、或減脂滿 12 週。
               </p>
             </details>
@@ -400,7 +400,7 @@ export default function GoalDrivenStatus({ clientId, code, isTrainingDay, onMuta
             系統偵測：可考慮安排 {data.refeedDays} 天 Refeed
           </p>
           <p className="text-xs text-amber-700">{data.refeedReason}</p>
-          <p className="text-[11px] text-amber-600 mt-1">
+          <p className="text-xs text-amber-600 mt-1">
             今日碳水提升至維持熱量（4-6g/kg），脂肪降低，蛋白質維持。
           </p>
         </div>
@@ -421,7 +421,7 @@ export default function GoalDrivenStatus({ clientId, code, isTrainingDay, onMuta
           }`}>
             能量可用性：{data.energyAvailability.eaKcalPerKgFFM} kcal/kg FFM/day
           </p>
-          <p className={`text-[11px] leading-relaxed ${
+          <p className={`text-xs leading-relaxed ${
             data.energyAvailability.level === 'critical' ? 'text-rose-600' : 'text-amber-600'
           }`}>{data.energyAvailability.warning}</p>
         </div>
@@ -439,12 +439,12 @@ export default function GoalDrivenStatus({ clientId, code, isTrainingDay, onMuta
           （字串來源 lib/nutrition-engine 也供週訊/其他端使用，不動 lib 本文） */}
       {data.warnings && data.warnings.length > 0 && (
         <details className="mt-3">
-          <summary className="text-[11px] text-gray-500 cursor-pointer select-none">
+          <summary className="text-xs text-gray-500 cursor-pointer select-none">
             系統提醒 · {Math.min(data.warnings.length, 5)} 項
           </summary>
           <div className="mt-2 space-y-2">
             {data.warnings.slice(0, 5).map((w: string, i: number) => (
-              <p key={i} className="text-[11px] text-gray-500 leading-relaxed">
+              <p key={i} className="text-xs text-gray-500 leading-relaxed">
                 {degradeToSafe(w).text.replace(/^[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}\u{200D}\s]+/u, '')}
               </p>
             ))}
@@ -468,7 +468,7 @@ export default function GoalDrivenStatus({ clientId, code, isTrainingDay, onMuta
         <div className="flex items-center justify-between mb-2">
           <p className="text-xs font-semibold text-gray-700">今日飲食目標</p>
           {hasCarbCycling && (
-            <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${
+            <span className={`text-xs whitespace-nowrap shrink-0 font-bold px-2 py-0.5 rounded-full ${
               isTrainingDay ? 'bg-primary-100 text-primary-700' : 'bg-slate-100 text-slate-600'
             }`}>
               {isTrainingDay ? '訓練日' : '休息日'}
@@ -483,14 +483,14 @@ export default function GoalDrivenStatus({ clientId, code, isTrainingDay, onMuta
             { label: '脂肪', value: dbTargets?.fat ?? data.suggestedFat, unit: 'g' },
           ].map(({ label, value, unit }) => (
             <div key={label} className="text-center bg-slate-50 rounded-xl py-2 px-1">
-              <p className="text-[11px] text-gray-500">{label}</p>
+              <p className="text-xs text-gray-500">{label}</p>
               <p className="text-lg font-bold text-gray-900 tabular-nums">{value || '--'}</p>
-              <p className="text-[11px] text-gray-400">{unit}</p>
+              <p className="text-xs text-gray-400">{unit}</p>
             </div>
           ))}
         </div>
         {hasCarbCycling && (
-          <p className="text-[11px] text-gray-400 mt-2 text-center">
+          <p className="text-xs text-gray-400 mt-2 text-center">
             {(() => {
               const tDay = dbCarbCycling ? dbTargets!.carbsTrainingDay! : data.suggestedCarbsTrainingDay
               const rDay = dbCarbCycling ? dbTargets!.carbsRestDay! : data.suggestedCarbsRestDay
@@ -510,7 +510,7 @@ export default function GoalDrivenStatus({ clientId, code, isTrainingDay, onMuta
             每餐 {data.perMealProteinGuide.perMealGrams.min}-{data.perMealProteinGuide.perMealGrams.max}g，
             分 {data.perMealProteinGuide.mealsPerDay.min}-{data.perMealProteinGuide.mealsPerDay.max} 餐
           </p>
-          <p className="text-[11px] text-amber-600 mt-1">{data.perMealProteinGuide.periWorkoutNote}</p>
+          <p className="text-xs text-amber-600 mt-1">{data.perMealProteinGuide.periWorkoutNote}</p>
         </div>
       )}
 
@@ -521,28 +521,28 @@ export default function GoalDrivenStatus({ clientId, code, isTrainingDay, onMuta
           <div className="grid grid-cols-2 gap-3">
             {dl.suggestedCardioMinutes > 0 && (
               <div className="bg-slate-50 rounded-xl p-3 text-center">
-                <p className="text-[11px] text-gray-500">有氧</p>
+                <p className="text-xs text-gray-500">有氧</p>
                 <p className="text-2xl font-bold text-slate-900 tabular-nums">{dl.suggestedCardioMinutes}</p>
-                <p className="text-[11px] text-gray-400">分鐘/天</p>
-                <p className="text-[11px] text-gray-400 mt-0.5">中等強度</p>
+                <p className="text-xs text-gray-400">分鐘/天</p>
+                <p className="text-xs text-gray-400 mt-0.5">中等強度</p>
               </div>
             )}
             {dl.suggestedDailySteps > 0 && (
               <div className="bg-slate-50 rounded-xl p-3 text-center">
-                <p className="text-[11px] text-gray-500">步數</p>
+                <p className="text-xs text-gray-500">步數</p>
                 <p className="text-2xl font-bold text-slate-900 tabular-nums">{dl.suggestedDailySteps?.toLocaleString()}</p>
-                <p className="text-[11px] text-gray-400">步/天</p>
-                <p className="text-[11px] text-gray-400 mt-0.5">含日常活動</p>
+                <p className="text-xs text-gray-400">步/天</p>
+                <p className="text-xs text-gray-400 mt-0.5">含日常活動</p>
               </div>
             )}
           </div>
           {dl.extraCardioNeeded && dl.extraBurnPerDay > 0 && (
-            <p className="text-[11px] text-slate-500 mt-2 text-center">
+            <p className="text-xs text-slate-500 mt-2 text-center">
               飲食面不足，需透過活動額外消耗 {dl.extraBurnPerDay} kcal/天
             </p>
           )}
           {dl.cardioNote && (
-            <p className="text-[11px] text-gray-500 mt-1 text-center">{dl.cardioNote}</p>
+            <p className="text-xs text-gray-500 mt-1 text-center">{dl.cardioNote}</p>
           )}
         </div>
       )}
@@ -553,7 +553,7 @@ export default function GoalDrivenStatus({ clientId, code, isTrainingDay, onMuta
           <p className="text-xs font-medium text-primary-700 mb-2">血檢指標建議</p>
           <div className="space-y-1">
             {data.labMacroModifiers.map((mod: any, i: number) => (
-              <p key={i} className="text-[11px] text-primary-600 leading-relaxed">
+              <p key={i} className="text-xs text-primary-600 leading-relaxed">
                 {mod.reason}
               </p>
             ))}

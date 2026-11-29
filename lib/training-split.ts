@@ -80,3 +80,25 @@ export function compoundLiftOf(
   if (log.compound_lift) return log.compound_lift
   return (log.training_type && DEFAULT_COMPOUND_LIFT[log.training_type]) || null
 }
+
+// ─────────────────────────────────────────────
+// 課表某一天（依星期）排的是什麼
+// ─────────────────────────────────────────────
+// ⚠️ 學員切到過去日期補記時，dow 要用「正在看的那天」的星期，不是今天
+// （app/c/[clientId]/StudentDashboard.tsx 的 todayPlanType／quickMainLift 都走這兩支）。
+type PlanLike<D> = { days?: D[] | null } | null | undefined
+
+export function planDayOf<D extends { dayOfWeek: number }>(plan: PlanLike<D>, dow: number): D | null {
+  return plan?.days?.find((d) => d.dayOfWeek === dow) ?? null
+}
+
+/** 課表在這個星期排的 training_type；課表沒排 → 'rest'；沒課表 → null */
+export function scheduledTrainingType(
+  plan: PlanLike<{ dayOfWeek: number; label?: string | null }>,
+  dow: number
+): string | null {
+  if (!plan?.days?.length) return null
+  const day = planDayOf(plan, dow)
+  if (!day) return 'rest'
+  return labelToTrainingType(day.label)
+}

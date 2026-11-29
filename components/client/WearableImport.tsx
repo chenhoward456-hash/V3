@@ -320,13 +320,13 @@ export default function WearableImport({ clientId, onImported }: WearableImportP
                   </div>
                   <button
                     onClick={handleGarminDisconnect}
-                    className="text-[11px] text-gray-400 hover:text-red-500 transition-colors"
+                    className="text-xs text-gray-400 hover:text-red-500 transition-colors"
                   >
                     解除連線
                   </button>
                 </div>
                 {garminStatus.lastSyncAt && (
-                  <p className="text-[11px] text-emerald-600">
+                  <p className="text-xs text-emerald-600">
                     上次同步：{formatLastSync(garminStatus.lastSyncAt)}
                   </p>
                 )}
@@ -399,7 +399,7 @@ export default function WearableImport({ clientId, onImported }: WearableImportP
                     <>連線 Garmin Connect</>
                   )}
                 </button>
-                <p className="text-[11px] text-gray-400">
+                <p className="text-xs text-gray-400">
                   將會導向 Garmin 授權頁面，完成後自動返回
                 </p>
               </div>
@@ -426,7 +426,7 @@ export default function WearableImport({ clientId, onImported }: WearableImportP
                   }`}
                 >
                   <span className="block text-sm font-medium">{opt.label}</span>
-                  <span className={`block text-[11px] mt-0.5 ${format === opt.value ? 'text-primary-100' : 'text-gray-400'}`}>
+                  <span className={`block text-xs mt-0.5 ${format === opt.value ? 'text-primary-100' : 'text-gray-400'}`}>
                     {opt.desc}
                   </span>
                 </button>
@@ -461,7 +461,7 @@ export default function WearableImport({ clientId, onImported }: WearableImportP
             {format === 'json' && (
               <>
                 <p className="font-medium text-gray-700">JSON 格式範例：</p>
-                <pre className="bg-gray-50 rounded p-2 text-[11px] overflow-x-auto">
+                <pre className="bg-gray-50 rounded p-2 text-xs overflow-x-auto">
 {`[
   {
     "date": "2024-03-01",
@@ -507,7 +507,7 @@ export default function WearableImport({ clientId, onImported }: WearableImportP
           {preview && preview.length > 0 && (
             <div className="bg-white rounded-xl p-3 overflow-x-auto">
               <p className="text-xs font-medium text-gray-600 mb-2">數據預覽（前 {preview.length} 筆）：</p>
-              <table className="w-full text-[11px]">
+              <table className="w-full text-xs">
                 <thead>
                   <tr className="border-b border-gray-100">
                     {Object.keys(preview[0]).slice(0, 6).map(key => (
@@ -564,7 +564,7 @@ export default function WearableImport({ clientId, onImported }: WearableImportP
         </>
       )}
 
-      <p className="text-[11px] text-gray-400 text-center">
+      <p className="text-xs text-gray-400 text-center">
         匯入只會更新穿戴裝置數據，不會覆蓋你手動填寫的每日感受
       </p>
     </div>

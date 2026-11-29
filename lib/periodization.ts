@@ -76,6 +76,11 @@ export function getTaipeiDayOfWeek(now: Date = new Date()): number {
   return jsDay === 0 ? 7 : jsDay
 }
 
+/** 某個台北日期（YYYY-MM-DD）是星期幾：1=週一 … 7=週日。取台北正午避免跨日。 */
+export function getTaipeiDayOfWeekOf(dateStr: string): number {
+  return getTaipeiDayOfWeek(new Date(dateStr + 'T12:00:00+08:00'))
+}
+
 // ── 週期狀態 ──
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/

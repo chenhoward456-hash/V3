@@ -1,9 +1,15 @@
 'use client'
 
 import { useMemo } from 'react'
+import dynamic from 'next/dynamic'
 import { WellnessData } from './types'
 import { useMeasuredContainer } from '@/hooks/useMeasuredContainer'
-import DashboardChart from '@/components/charts/DashboardChart'
+
+// 圖表延後載入：recharts 不跟著 WellnessTrend 進首屏；loading 用同高度淡色佔位避免版面跳動
+const DashboardChart = dynamic(() => import('@/components/charts/DashboardChart'), {
+  ssr: false,
+  loading: () => <div className="h-[256px] w-full rounded-xl bg-slate-50" aria-hidden="true" />,
+})
 
 interface WellnessTrendProps {
   wellness: WellnessData[]

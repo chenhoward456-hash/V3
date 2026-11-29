@@ -116,7 +116,7 @@ export default function GoalSettings({
           </div>
           <div className="text-left">
             <p className="text-sm font-semibold text-gray-800">目標設定</p>
-            <p className="text-[11px] text-gray-400">
+            <p className="text-xs text-gray-400">
               {goalLabel}
               {currentTargetWeight ? ` · ${currentTargetWeight}kg` : ''}
               {currentTargetBodyFat ? ` · ${currentTargetBodyFat}%` : ''}
@@ -145,7 +145,7 @@ export default function GoalSettings({
                   }`}
                 >
                   <div className="font-medium">{label}</div>
-                  <div className="text-[11px] opacity-70 mt-0.5">{desc}</div>
+                  <div className="text-xs opacity-70 mt-0.5">{desc}</div>
                 </button>
               ))}
             </div>
@@ -200,7 +200,7 @@ export default function GoalSettings({
               min={new Date().toISOString().split('T')[0]}
               className="w-full px-3 py-2.5 border border-gray-200 rounded-xl text-sm focus:outline-none focus:border-primary-500 transition-colors"
             />
-            <p className="text-[11px] text-gray-400 mt-1">
+            <p className="text-xs text-gray-400 mt-1">
               {competitionEnabled
                 ? '修改後會同步更新頂部倒數日期與後台資料'
                 : '有設定日期時，系統會計算每週需要的進度'}
@@ -226,7 +226,7 @@ export default function GoalSettings({
                   {prepPhase === 'recovery' ? '準備下一場比賽？' : '尚未設定比賽日期'}
                 </p>
               </div>
-              <p className="text-[11px] text-amber-600 leading-relaxed">
+              <p className="text-xs text-amber-600 leading-relaxed">
                 {prepPhase === 'recovery'
                   ? '在上方比賽日期欄位設定新日期，儲存後系統會自動切換到備賽模式。'
                   : '設定比賽日期後，系統會自動計算倒數天數和每週需要的進度。'}
