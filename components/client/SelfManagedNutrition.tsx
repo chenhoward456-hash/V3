@@ -173,7 +173,7 @@ export default function SelfManagedNutrition({
               }`}
             >
               <p className="text-sm font-bold text-gray-900">減脂</p>
-              <p className="text-[11px] text-gray-500 mt-1">降體脂、減體重</p>
+              <p className="text-xs text-gray-500 mt-1">降體脂、減體重</p>
             </button>
             <button
               onClick={() => setSelectedGoal('recomp')}
@@ -184,7 +184,7 @@ export default function SelfManagedNutrition({
               }`}
             >
               <p className="text-sm font-bold text-gray-900">體態重組</p>
-              <p className="text-[11px] text-gray-500 mt-1">降體脂、增肌肉</p>
+              <p className="text-xs text-gray-500 mt-1">降體脂、增肌肉</p>
             </button>
             <button
               onClick={() => setSelectedGoal('bulk')}
@@ -195,7 +195,7 @@ export default function SelfManagedNutrition({
               }`}
             >
               <p className="text-sm font-bold text-gray-900">增肌</p>
-              <p className="text-[11px] text-gray-500 mt-1">增肌肉、提升力量</p>
+              <p className="text-xs text-gray-500 mt-1">增肌肉、提升力量</p>
             </button>
           </div>
         </div>
@@ -207,7 +207,7 @@ export default function SelfManagedNutrition({
               <p className="text-xs font-semibold text-gray-700 mb-2">身體數據</p>
               <div className="grid grid-cols-3 gap-3">
                 <div>
-                  <label className="text-[11px] text-gray-500 block mb-1">體重 (kg) *</label>
+                  <label className="text-xs text-gray-500 block mb-1">體重 (kg) *</label>
                   <input
                     type="number"
                     inputMode="decimal"
@@ -218,7 +218,7 @@ export default function SelfManagedNutrition({
                   />
                 </div>
                 <div>
-                  <label className="text-[11px] text-gray-700 font-medium block mb-1">體脂率 (%) <span className="text-primary-500">推薦</span></label>
+                  <label className="text-xs text-gray-700 font-medium block mb-1">體脂率 (%) <span className="text-primary-500">推薦</span></label>
                   <input
                     type="number"
                     inputMode="decimal"
@@ -229,7 +229,7 @@ export default function SelfManagedNutrition({
                   />
                 </div>
                 <div>
-                  <label className="text-[11px] text-gray-700 font-medium block mb-1">身高 (cm) <span className="text-primary-500">推薦</span></label>
+                  <label className="text-xs text-gray-700 font-medium block mb-1">身高 (cm) <span className="text-primary-500">推薦</span></label>
                   <input
                     type="number"
                     inputMode="decimal"
@@ -242,16 +242,16 @@ export default function SelfManagedNutrition({
               </div>
               {!bodyFatPct && !height ? (
                 <div className="mt-2 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
-                  <p className="text-[11px] text-amber-700">
+                  <p className="text-xs text-amber-700">
                     <strong>填寫體脂率和身高可提升準確度 40%+</strong> — 沒有的話系統會用粗略公式估算，熱量目標可能偏低。InBody、體脂秤、或健身房量測的數據都可以。
                   </p>
                 </div>
               ) : !bodyFatPct ? (
-                <p className="text-[11px] text-amber-600 mt-1.5">
+                <p className="text-xs text-amber-600 mt-1.5">
                   有體脂率數據可啟用更精準的 Katch-McArdle 公式計算 TDEE
                 </p>
               ) : (
-                <p className="text-[11px] text-emerald-600 mt-1.5">
+                <p className="text-xs text-emerald-600 mt-1.5">
                   已填寫體脂率，系統將使用 Katch-McArdle 精準公式
                 </p>
               )}
@@ -270,7 +270,7 @@ export default function SelfManagedNutrition({
                   }`}
                 >
                   <p className="text-xs font-bold text-gray-900">久坐</p>
-                  <p className="text-[11px] text-gray-500">辦公室為主</p>
+                  <p className="text-xs text-gray-500">辦公室為主</p>
                 </button>
                 <button
                   onClick={() => setSelectedActivity('moderate')}
@@ -281,7 +281,7 @@ export default function SelfManagedNutrition({
                   }`}
                 >
                   <p className="text-xs font-bold text-gray-900">一般活動</p>
-                  <p className="text-[11px] text-gray-500">日常走動、通勤</p>
+                  <p className="text-xs text-gray-500">日常走動、通勤</p>
                 </button>
                 <button
                   onClick={() => setSelectedActivity('high_energy_flux')}
@@ -292,7 +292,7 @@ export default function SelfManagedNutrition({
                   }`}
                 >
                   <p className="text-xs font-bold text-gray-900">高活動量</p>
-                  <p className="text-[11px] text-gray-500">步數多、體力活</p>
+                  <p className="text-xs text-gray-500">步數多、體力活</p>
                 </button>
               </div>
             </div>
@@ -320,10 +320,10 @@ export default function SelfManagedNutrition({
             {(selectedGoal === 'cut' || selectedGoal === 'recomp') && (
               <div className="mb-5">
                 <p className="text-xs font-semibold text-gray-700 mb-2">{selectedGoal === 'recomp' ? '目標體重 / 體脂（選填）' : '目標體重（選填）'}</p>
-                <p className="text-[11px] text-gray-400 mb-2">{selectedGoal === 'recomp' ? '體態重組可能體重不變，建議設定目標體脂' : '設定後系統會根據期限自動倒推每週減幅'}</p>
+                <p className="text-xs text-gray-400 mb-2">{selectedGoal === 'recomp' ? '體態重組可能體重不變，建議設定目標體脂' : '設定後系統會根據期限自動倒推每週減幅'}</p>
                 <div className="grid grid-cols-2 gap-3 mb-3">
                   <div>
-                    <label className="text-[11px] text-gray-500 block mb-1">想減到幾公斤？</label>
+                    <label className="text-xs text-gray-500 block mb-1">想減到幾公斤？</label>
                     <input
                       type="number"
                       inputMode="decimal"
@@ -334,7 +334,7 @@ export default function SelfManagedNutrition({
                     />
                   </div>
                   <div>
-                    <label className="text-[11px] text-gray-500 block mb-1">預計花多久？</label>
+                    <label className="text-xs text-gray-500 block mb-1">預計花多久？</label>
                     <div className="flex gap-1.5">
                       {(['3', '6'] as const).map((m) => (
                         <button
@@ -373,7 +373,7 @@ export default function SelfManagedNutrition({
                 )}
                 {targetWeightInput && bodyWeight && parseFloat(targetWeightInput) < parseFloat(bodyWeight) && (
                   <div className="mt-2 bg-primary-50 border border-primary-200 rounded-xl px-3 py-2">
-                    <p className="text-[11px] text-primary-700">
+                    <p className="text-xs text-primary-700">
                       {(() => {
                         const tw = parseFloat(targetWeightInput)
                         const bw = parseFloat(bodyWeight)
@@ -425,35 +425,35 @@ export default function SelfManagedNutrition({
           <div className="flex items-center justify-between mb-2">
             <p className="text-xs font-semibold text-slate-600">目標倒數</p>
             {dl.isGoalDriven && (
-              <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">Goal-Driven</span>
+              <span className="text-xs whitespace-nowrap shrink-0 font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">Goal-Driven</span>
             )}
           </div>
           <div className="grid grid-cols-3 gap-2">
             <div className="text-center bg-slate-50 rounded-xl py-2">
-              <p className="text-[11px] text-slate-500">剩餘</p>
+              <p className="text-xs text-slate-500">剩餘</p>
               <p className="text-lg font-bold text-slate-900 tabular-nums">{dl.daysLeft}</p>
-              <p className="text-[11px] text-slate-500">天</p>
+              <p className="text-xs text-slate-500">天</p>
             </div>
             <div className="text-center bg-slate-50 rounded-xl py-2">
-              <p className="text-[11px] text-slate-500">還需{goalType === 'cut' ? '減' : '增'}</p>
+              <p className="text-xs text-slate-500">還需{goalType === 'cut' ? '減' : '增'}</p>
               <p className="text-lg font-bold text-slate-900 tabular-nums">{Math.abs(dl.weightToLose).toFixed(1)}</p>
-              <p className="text-[11px] text-slate-500">kg</p>
+              <p className="text-xs text-slate-500">kg</p>
             </div>
             <div className="text-center bg-slate-50 rounded-xl py-2">
-              <p className="text-[11px] text-slate-500">每週速率</p>
+              <p className="text-xs text-slate-500">每週速率</p>
               <p className={`text-lg font-bold tabular-nums ${dl.isAggressive ? 'text-rose-600' : 'text-slate-900'}`}>
                 {Math.abs(dl.requiredRatePerWeek).toFixed(2)}
               </p>
-              <p className="text-[11px] text-slate-500">kg/週</p>
+              <p className="text-xs text-slate-500">kg/週</p>
             </div>
           </div>
           {dl.isAggressive && (
-            <p className="text-[11px] text-rose-600 mt-2 text-center">
+            <p className="text-xs text-rose-600 mt-2 text-center">
               目前速率偏激進，超過體重的 1%/週，可能流失肌肉
             </p>
           )}
           {dl.extraCardioNeeded && dl.cardioNote && (
-            <p className="text-[11px] text-slate-500 mt-2 text-center">{dl.cardioNote}</p>
+            <p className="text-xs text-slate-500 mt-2 text-center">{dl.cardioNote}</p>
           )}
         </div>
       )
@@ -471,14 +471,14 @@ export default function SelfManagedNutrition({
         <p className="text-xs font-semibold text-slate-600 mb-2">目標倒數</p>
         <div className="grid grid-cols-2 gap-2">
           <div className="text-center bg-slate-50 rounded-xl py-2">
-            <p className="text-[11px] text-slate-500">目標體重</p>
+            <p className="text-xs text-slate-500">目標體重</p>
             <p className="text-lg font-bold text-slate-900 tabular-nums">{existingTargetWeight}</p>
-            <p className="text-[11px] text-slate-500">kg</p>
+            <p className="text-xs text-slate-500">kg</p>
           </div>
           <div className="text-center bg-slate-50 rounded-xl py-2">
-            <p className="text-[11px] text-slate-500">剩餘</p>
+            <p className="text-xs text-slate-500">剩餘</p>
             <p className="text-lg font-bold text-slate-900 tabular-nums">{daysLeft}</p>
-            <p className="text-[11px] text-slate-500">天</p>
+            <p className="text-xs text-slate-500">天</p>
           </div>
         </div>
       </div>
@@ -493,7 +493,7 @@ export default function SelfManagedNutrition({
           <div className="flex items-center gap-2">
             <h2 className="text-lg font-bold text-gray-900">智能營養計算</h2>
           </div>
-          <span className={`text-[11px] font-bold px-2.5 py-1 rounded-full ${
+          <span className={`text-xs whitespace-nowrap shrink-0 font-bold px-2.5 py-1 rounded-full ${
             goalType === 'cut' ? 'bg-slate-100 text-slate-600' : goalType === 'recomp' ? 'bg-primary-100 text-primary-700' : 'bg-slate-100 text-slate-600'
           }`}>
             {goalType === 'cut' ? '減脂中' : goalType === 'recomp' ? '體態重組中' : '增肌中'}
@@ -514,9 +514,9 @@ export default function SelfManagedNutrition({
               { label: '脂肪', value: fatTarget, unit: 'g' },
             ].map(({ label, value, unit }) => (
               <div key={label} className="text-center bg-slate-50 rounded-xl py-2 px-1">
-                <p className="text-[11px] text-gray-500">{label}</p>
+                <p className="text-xs text-gray-500">{label}</p>
                 <p className="text-lg font-bold text-gray-900 tabular-nums">{value || '--'}</p>
-                <p className="text-[11px] text-gray-400">{unit}</p>
+                <p className="text-xs text-gray-400">{unit}</p>
               </div>
             ))}
           </div>
@@ -580,7 +580,7 @@ export default function SelfManagedNutrition({
             <p className={`text-xs font-bold ${sc.text}`}>{sc.label}</p>
           </div>
           {data.readinessScore != null && (
-            <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${sc.bg} ${sc.text}`}>
+            <span className={`text-xs whitespace-nowrap shrink-0 font-bold px-2 py-0.5 rounded-full ${sc.bg} ${sc.text}`}>
               {data.readinessScore}/100
             </span>
           )}
@@ -639,7 +639,7 @@ export default function SelfManagedNutrition({
   return (
     <div className="bg-white border border-slate-200 rounded-2xl p-5 mb-6">
       {/* 自助工具免責 — 法律覆蓋：AI 自動健康輸出、無教練把關，明示非醫療建議 */}
-      <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-100 rounded-lg px-3 py-2 mb-4 leading-snug">
+      <p className="text-xs text-amber-700 bg-amber-50 border border-amber-100 rounded-lg px-3 py-2 mb-4 leading-snug">
         <b>自助工具 · 非醫療建議</b>：自動計算的熱量與營養僅供參考。激進減脂、體態已偏瘦、或有任何健康疑慮，請先諮詢醫師或專業教練 —— 系統不會、也不該取代專業判斷。
       </p>
       {/* 標題 */}
@@ -647,7 +647,7 @@ export default function SelfManagedNutrition({
         <div className="flex items-center gap-2">
           <h2 className="text-lg font-bold text-gray-900">智能營養計算</h2>
         </div>
-        <span className={`text-[11px] font-bold px-2.5 py-1 rounded-full ${
+        <span className={`text-xs whitespace-nowrap shrink-0 font-bold px-2.5 py-1 rounded-full ${
           goalType === 'cut' ? 'bg-slate-100 text-slate-600' : 'bg-slate-100 text-slate-600'
         }`}>
           {goalType === 'cut' ? '減脂中' : goalType === 'recomp' ? '體態重組中' : '增肌中'}
@@ -676,7 +676,7 @@ export default function SelfManagedNutrition({
           <div className="flex items-center justify-between mb-2">
             <p className="text-xs font-semibold text-gray-700">今日飲食目標</p>
             {hasCarbCycling && (
-              <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${
+              <span className={`text-xs whitespace-nowrap shrink-0 font-bold px-2 py-0.5 rounded-full ${
                 isTrainingDay ? 'bg-primary-100 text-primary-700' : 'bg-slate-100 text-slate-600'
               }`}>
                 {isTrainingDay ? '訓練日' : '休息日'}
@@ -691,14 +691,14 @@ export default function SelfManagedNutrition({
               { label: '脂肪', value: data.suggestedFat, unit: 'g' },
             ].map(({ label, value, unit }) => (
               <div key={label} className="text-center bg-slate-50 rounded-xl py-2 px-1">
-                <p className="text-[11px] text-gray-500">{label}</p>
+                <p className="text-xs text-gray-500">{label}</p>
                 <p className="text-lg font-bold text-gray-900 tabular-nums">{value || '--'}</p>
-                <p className="text-[11px] text-gray-400">{unit}</p>
+                <p className="text-xs text-gray-400">{unit}</p>
               </div>
             ))}
           </div>
           {hasCarbCycling && (
-            <p className="text-[11px] text-gray-400 mt-2 text-center">
+            <p className="text-xs text-gray-400 mt-2 text-center">
               碳水循環：訓練日 {data.suggestedCarbsTrainingDay}g ／ 休息日 {data.suggestedCarbsRestDay}g
             </p>
           )}
@@ -711,7 +711,7 @@ export default function SelfManagedNutrition({
             return (
               <div className="mt-3 pt-3 border-t border-slate-200 space-y-1">
                 {corrections.map((gc: any, i: number) => (
-                  <p key={i} className="text-[11px] text-slate-600 flex items-start gap-1">
+                  <p key={i} className="text-xs text-slate-600 flex items-start gap-1">
                     <span>{gc.adjustment}</span>
                   </p>
                 ))}
@@ -730,9 +730,9 @@ export default function SelfManagedNutrition({
               <p className="text-sm font-bold text-slate-900 mt-0.5">{data.bodyFatZoneInfo.zoneLabel}</p>
             </div>
             <div className="text-right">
-              <p className="text-[11px] text-slate-400">蛋白質 {data.bodyFatZoneInfo.proteinPerKg}g/kg ・ 脂肪 {data.bodyFatZoneInfo.fatPerKg}g/kg</p>
+              <p className="text-xs text-slate-400">蛋白質 {data.bodyFatZoneInfo.proteinPerKg}g/kg ・ 脂肪 {data.bodyFatZoneInfo.fatPerKg}g/kg</p>
               {data.bodyFatZoneInfo.refeedFrequency && (
-                <p className="text-[11px] text-slate-400 mt-0.5">Refeed：{data.bodyFatZoneInfo.refeedFrequency}</p>
+                <p className="text-xs text-slate-400 mt-0.5">Refeed：{data.bodyFatZoneInfo.refeedFrequency}</p>
               )}
             </div>
           </div>
@@ -747,7 +747,7 @@ export default function SelfManagedNutrition({
             每餐 {data.perMealProteinGuide.perMealGrams.min}-{data.perMealProteinGuide.perMealGrams.max}g，
             分 {data.perMealProteinGuide.mealsPerDay.min}-{data.perMealProteinGuide.mealsPerDay.max} 餐
           </p>
-          <p className="text-[11px] text-amber-600 mt-1">{data.perMealProteinGuide.periWorkoutNote}</p>
+          <p className="text-xs text-amber-600 mt-1">{data.perMealProteinGuide.periWorkoutNote}</p>
         </div>
       )}
 
@@ -755,29 +755,29 @@ export default function SelfManagedNutrition({
       <div className="grid grid-cols-3 gap-2 mb-4">
         {data.estimatedTDEE && (
           <div className="bg-slate-50 rounded-xl p-3 text-center">
-            <p className="text-[11px] text-gray-400">預估 TDEE</p>
+            <p className="text-xs text-gray-400">預估 TDEE</p>
             <p className="text-lg font-bold text-gray-900 tabular-nums">{data.estimatedTDEE}</p>
-            <p className="text-[11px] text-gray-400">kcal</p>
+            <p className="text-xs text-gray-400">kcal</p>
           </div>
         )}
         {changeRateText && (
           <div className="bg-slate-50 rounded-xl p-3 text-center">
-            <p className="text-[11px] text-gray-400">本週體重</p>
+            <p className="text-xs text-gray-400">本週體重</p>
             <p className={`text-lg font-bold tabular-nums ${
               goalType === 'cut'
                 ? (changeRate! < 0 ? 'text-emerald-600' : 'text-rose-600')
                 : (changeRate! > 0 ? 'text-emerald-600' : 'text-rose-600')
             }`}>{changeRateText}</p>
-            <p className="text-[11px] text-gray-400">/週</p>
+            <p className="text-xs text-gray-400">/週</p>
           </div>
         )}
         {data.estimatedTDEE && data.suggestedCalories && (
           <div className="bg-slate-50 rounded-xl p-3 text-center">
-            <p className="text-[11px] text-gray-400">{goalType === 'cut' ? '每日赤字' : '每日盈餘'}</p>
+            <p className="text-xs text-gray-400">{goalType === 'cut' ? '每日赤字' : '每日盈餘'}</p>
             <p className={`text-lg font-bold tabular-nums ${
               Math.abs(data.estimatedTDEE - data.suggestedCalories) > 500 ? 'text-amber-600' : 'text-emerald-600'
             }`}>{Math.abs(data.estimatedTDEE - data.suggestedCalories)}</p>
-            <p className="text-[11px] text-gray-400">kcal</p>
+            <p className="text-xs text-gray-400">kcal</p>
           </div>
         )}
       </div>
@@ -820,7 +820,7 @@ export default function SelfManagedNutrition({
               </div>
             )}
           </div>
-          <p className="text-[11px] text-primary-500 mt-2">
+          <p className="text-xs text-primary-500 mt-2">
             系統每週根據體重趨勢自動調整，不需要教練介入
           </p>
         </div>
@@ -835,7 +835,7 @@ export default function SelfManagedNutrition({
             </p>
           </div>
           <p className="text-xs text-amber-700">{data.refeedReason}</p>
-          <p className="text-[11px] text-amber-600 mt-1">
+          <p className="text-xs text-amber-600 mt-1">
             今日碳水提升至維持熱量（4-6g/kg），脂肪降低，蛋白質維持。
           </p>
         </div>
@@ -868,7 +868,7 @@ export default function SelfManagedNutrition({
           }`}>
             能量可用性：{data.energyAvailability.eaKcalPerKgFFM} kcal/kg FFM/day
           </p>
-          <p className={`text-[11px] leading-relaxed ${
+          <p className={`text-xs leading-relaxed ${
             data.energyAvailability.level === 'critical' ? 'text-rose-600' : 'text-amber-600'
           }`}>{data.energyAvailability.warning}</p>
         </div>
@@ -880,7 +880,7 @@ export default function SelfManagedNutrition({
           <p className="text-xs font-medium text-primary-700 mb-2">血檢指標建議</p>
           <div className="space-y-1">
             {data.labMacroModifiers.map((mod: any, i: number) => (
-              <p key={i} className="text-[11px] text-primary-600 leading-relaxed">
+              <p key={i} className="text-xs text-primary-600 leading-relaxed">
                 {mod.reason}
               </p>
             ))}
@@ -902,7 +902,7 @@ export default function SelfManagedNutrition({
             .filter((w: string) => !w.startsWith('🔄') && !w.startsWith('🩸') && !w.startsWith('🚨'))
             .slice(0, 5)
             .map((w: string, i: number) => (
-              <p key={i} className="text-[11px] text-gray-500 leading-relaxed">{w}</p>
+              <p key={i} className="text-xs text-gray-500 leading-relaxed">{w}</p>
             ))}
         </div>
       )}

@@ -1,5 +1,5 @@
 import React from 'react'
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import '@testing-library/jest-dom/vitest'
 import TodayWorkout from '@/components/client/TodayWorkout'
@@ -26,9 +26,13 @@ function renderCard(extra: Record<string, any> = {}) {
 
 describe('TodayWorkout 主卡按鈕', () => {
   beforeEach(() => {
+    // 「今天」固定成 DATE，文案才是今天版（不受跑測試那天影響）
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(DATE + 'T10:00:00+08:00'))
     window.localStorage.clear()
     globalThis.fetch = vi.fn(async () => ({ ok: true, json: async () => ({}) })) as any
   })
+  afterEach(() => { vi.useRealTimers() })
 
   it('沒記錄 → 開始訓練', () => {
     renderCard()

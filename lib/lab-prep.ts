@@ -17,7 +17,7 @@
  *   - 三酸甘油酯、血糖、胰島素要空腹 8–12 小時；酒精拉高三酸甘油酯與肝指數
  */
 
-import { DAY_MS } from './date-utils'
+import { DAY_MS, formatTaiwanMonthDayWeekday } from './date-utils'
 
 /** 哪幾天推（距抽血日天數） */
 export const LAB_PREP_DAYS = [3, 1, 0] as const
@@ -50,8 +50,6 @@ export type LabPrepMessage = {
   lineText: string
 }
 
-const WEEKDAY = ['日', '一', '二', '三', '四', '五', '六']
-
 function dayDiff(from: string, to: string): number {
   const a = new Date(`${from}T00:00:00+08:00`).getTime()
   const b = new Date(`${to}T00:00:00+08:00`).getTime()
@@ -59,11 +57,7 @@ function dayDiff(from: string, to: string): number {
   return Math.round((b - a) / DAY_MS)
 }
 
-function fmtDate(d: string): string {
-  const dt = new Date(`${d}T00:00:00+08:00`)
-  const wd = WEEKDAY[new Date(dt.getTime() + 8 * 3600_000).getUTCDay()]
-  return `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}（${wd}）`
-}
+const fmtDate = formatTaiwanMonthDayWeekday
 
 function fmtNum(n: number): string {
   return Number.isInteger(n) ? String(n) : String(Math.round(n * 10) / 10)

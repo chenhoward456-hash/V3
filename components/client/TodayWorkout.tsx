@@ -3,7 +3,8 @@
 import { useState, useMemo, useEffect } from 'react'
 import { Check, ChevronRight } from 'lucide-react'
 import type { TrainingPlan, TrainingPlanExercise } from '@/hooks/useClientData'
-import { getCycleState, applyDeloadToDay, getTaipeiDayOfWeek } from '@/lib/periodization'
+import { getCycleState, applyDeloadToDay, getTaipeiDayOfWeek, getTaipeiDayOfWeekOf, getTaipeiDateStr } from '@/lib/periodization'
+import { formatTaiwanMonthDayWeekday } from '@/lib/date-utils'
 import { labelToTrainingType, splitDisplayLabel, mainLiftOfPlanDay } from '@/lib/training-split'
 import {
   firstInt,
@@ -58,12 +59,25 @@ export default function TodayWorkout({
   // 進行中的記組草稿（localStorage）：有勾過組 → 按鈕改「接著記」
   const draftDoneSets = useSessionDraftCount(clientId, date)
   const [showFullPlan, setShowFullPlan] = useState(false)
-  // 手動切換的分化（null = 沿用預設）。點分化 chip 才會設值。
-  const [overrideDow, setOverrideDow] = useState<number | null>(null)
 
-  const todayDow = useMemo(() => getTaipeiDayOfWeek(), [])
+  // 真正的今天（只拿來在整週課表標「（今天）」）
+  const realToday = useMemo(() => getTaipeiDateStr(), [])
+  const realTodayDow = useMemo(() => getTaipeiDayOfWeek(), [])
+  // 正在看的那天（date；沒給 = 今天）。預設分化、原定、週期都跟這天走——
+  // 學員切到昨天補記時，不能帶今天星期的課表。
+  const viewDate = date ?? realToday
+  const isViewingToday = viewDate === realToday
+  const todayDow = useMemo(() => getTaipeiDayOfWeekOf(viewDate), [viewDate])
+  // 手動切換的分化（null = 沿用預設）。點分化 chip 才會設值。
+  // 綁在切換當下看的那天：換日期就回預設，不把昨天手動切的分化帶到別天。
+  const [override, setOverride] = useState<{ date: string; dow: number } | null>(null)
+  const overrideDow = override && override.date === viewDate ? override.dow : null
+  const setOverrideDow = (dow: number | null) => setOverride(dow == null ? null : { date: viewDate, dow })
+  // 文案：看今天時完全照舊；看別天改「當天／這天」
+  const dayWord = isViewingToday ? '今天' : '當天'
+  const cardTitle = isViewingToday ? '今天的課表' : `${formatTaiwanMonthDayWeekday(viewDate)}的課表`
   // 週期狀態（沒 mesocycle = null，UI 完全不出現，現狀不變）
-  const cycle = useMemo(() => getCycleState(trainingPlan), [trainingPlan])
+  const cycle = useMemo(() => getCycleState(trainingPlan, viewDate), [trainingPlan, viewDate])
 
   // 課表裡有排的訓練日（休息日不在 days 裡），依星期排序當作可切換的分化清單
   const trainingDays = useMemo(
@@ -200,9 +214,9 @@ export default function TodayWorkout({
   return (
     <div className="mb-3">
       {/* ── 墨色主卡：今天的課表 ── */}
-      <section aria-label="今天的課表" className="bg-ink-900 text-on-ink rounded-[20px] p-5">
+      <section aria-label={cardTitle} className="bg-ink-900 text-on-ink rounded-[20px] p-5">
         <div className="flex justify-between gap-3 text-[13px] text-on-ink-muted">
-          <span>{isSwitched && showPlan ? '換練的課表' : '今天的課表'}</span>
+          <span>{isSwitched && showPlan ? '換練的課表' : cardTitle}</span>
           {cycle && !cycle.ended && (
             <span className="text-right tabular-nums">
               第 {cycle.week} 週 / {cycle.totalWeeks}{cycle.blockLabel ? ` · ${cycle.blockLabel}` : ''}
@@ -213,14 +227,14 @@ export default function TodayWorkout({
         </div>
 
         <h2 className="text-[30px] font-extrabold tracking-[-0.04em] leading-tight mt-1.5 mb-0.5 text-on-ink">
-          {isActualRest ? '今天休息' : showPlan ? dayLabelOf(todayPlan) : '今天是休息日'}
+          {isActualRest ? `${dayWord}休息` : showPlan ? dayLabelOf(todayPlan) : `${dayWord}是休息日`}
         </h2>
         <p className="text-sm text-on-ink-muted">
           {isActualRest
             ? `原定：${scheduledLabel}。想練的話，下面點一個分化。`
             : showPlan
-            ? (isSwitched ? `今天原定：${scheduledLabel}。` : '教練排的。今天想換，下面點一下就好。')
-            : '今天原定休息。想練別的？點下面的分化就會跳出對應動作。'}
+            ? (isSwitched ? `${dayWord}原定：${scheduledLabel}。` : `教練排的。${dayWord}想換，下面點一下就好。`)
+            : `${dayWord}原定休息。想練別的？點下面的分化就會跳出對應動作。`}
         </p>
 
         {showPlan && cycle?.isDeloadWeek && (
@@ -259,7 +273,7 @@ export default function TodayWorkout({
             {onStartSession && hasLoggedSession && draftDoneSets === 0 && (
               <p className="flex items-center gap-1.5 text-sm font-semibold mb-2.5" role="status">
                 <Check size={16} strokeWidth={3} aria-hidden="true" />
-                今天已記錄{todayLoggedSets && todayLoggedSets > 0 ? ` · ${todayLoggedSets} 組` : ''}
+                {isViewingToday ? '今天' : '這天'}已記錄{todayLoggedSets && todayLoggedSets > 0 ? ` · ${todayLoggedSets} 組` : ''}
               </p>
             )}
             {onStartSession && (
@@ -297,7 +311,7 @@ export default function TodayWorkout({
                       : 'bg-white border-slate-200 text-slate-600'
                   }`}
                 >
-                  {dayLabelOf(d)}{isScheduled ? ' · 今天' : ''}
+                  {dayLabelOf(d)}{isScheduled ? ` · ${dayWord}` : ''}
                 </button>
               )
             })}
@@ -314,9 +328,9 @@ export default function TodayWorkout({
         </div>
       )}
 
-      {/* ── 今天要做的 ── */}
+      {/* ── 今天（這天）要做的 ── */}
       <div className="flex justify-between items-baseline mt-[22px] mb-2.5 mx-1">
-        <h3 className="text-[17px] font-bold text-slate-900">{showPlan ? '今天要做的' : '週課表'}</h3>
+        <h3 className="text-[17px] font-bold text-slate-900">{showPlan ? (isViewingToday ? '今天要做的' : '這天要做的') : '週課表'}</h3>
         <button
           type="button"
           onClick={() => setShowFullPlan(v => !v)}
@@ -378,22 +392,27 @@ export default function TodayWorkout({
         <div className="mt-3 space-y-2">
           {[1, 2, 3, 4, 5, 6, 7].map(dow => {
             const day = trainingPlan.days.find(d => d.dayOfWeek === dow)
-            const isToday = dow === todayDow
+            // 「（今天）」永遠標真正的今天；看別天時，被看的那天另標「（這天）」並拿走高亮
+            const isToday = dow === realTodayDow
+            const isViewed = !isViewingToday && dow === todayDow
+            const highlight = dow === todayDow
+            // 看的是 7 天前（同星期）→ 兩個都標
+            const tag = isToday && isViewed ? '（這天／今天）' : isToday ? '（今天）' : isViewed ? '（這天）' : null
             if (!day) {
               return (
-                <div key={dow} className={`rounded-xl px-3 py-2.5 text-[13px] ${isToday ? 'bg-white border border-primary-200' : 'bg-white border border-slate-200'}`}>
+                <div key={dow} className={`rounded-xl px-3 py-2.5 text-[13px] ${highlight ? 'bg-white border border-primary-200' : 'bg-white border border-slate-200'}`}>
                   <span className="text-text-3">
                     {DAY_LABELS[dow]} — 休息日
-                    {isToday && <span className="ml-1 text-primary-600 font-medium">（今天）</span>}
+                    {tag && <span className="ml-1 text-primary-600 font-medium">{tag}</span>}
                   </span>
                 </div>
               )
             }
             return (
-              <div key={dow} className={`rounded-xl p-3 border ${isToday ? 'bg-primary-50 border-primary-200' : 'bg-white border-slate-200'}`}>
-                <p className={`text-[13px] font-semibold mb-1.5 ${isToday ? 'text-primary-700' : 'text-slate-700'}`}>
+              <div key={dow} className={`rounded-xl p-3 border ${highlight ? 'bg-primary-50 border-primary-200' : 'bg-white border-slate-200'}`}>
+                <p className={`text-[13px] font-semibold mb-1.5 ${highlight ? 'text-primary-700' : 'text-slate-700'}`}>
                   {DAY_LABELS[dow]} — {dayLabelOf(day)}
-                  {isToday && <span className="ml-1 text-primary-600">（今天）</span>}
+                  {tag && <span className="ml-1 text-primary-600">{tag}</span>}
                 </p>
                 <div className="space-y-0.5">
                   {day.exercises.map((ex, i) => (

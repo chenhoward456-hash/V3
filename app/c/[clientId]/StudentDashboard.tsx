@@ -28,8 +28,8 @@ const SupplementModal = dynamic(() => import('@/components/client/SupplementModa
 const WellnessTrend = dynamic(() => import('@/components/client/WellnessTrend'), { ssr: false })
 const TrainingLog = dynamic(() => import('@/components/client/TrainingLog'), { ssr: false })
 import { isWeightTraining, TRAINING_TYPES } from '@/components/client/types'
-import { labelToTrainingType, mainLiftOfPlanDay, compoundLiftOf, DEFAULT_COMPOUND_LIFT } from '@/lib/training-split'
-import { getTaipeiDayOfWeek } from '@/lib/periodization'
+import { mainLiftOfPlanDay, compoundLiftOf, DEFAULT_COMPOUND_LIFT, planDayOf, scheduledTrainingType } from '@/lib/training-split'
+import { getTaipeiDayOfWeekOf } from '@/lib/periodization'
 import { resolveDayTargets } from '@/lib/nutrition-day-targets'
 import TodayNutritionIntake from '@/components/client/TodayNutritionIntake'
 import DoneCollapse from '@/components/client/DoneCollapse'
@@ -492,37 +492,29 @@ export default function StudentDashboard() {
     ).length
   }, [weightEntriesForTrigger, clientData?.nutritionLogs])
 
-  // 訓練計畫 → 今天的 training_type 預設值
-  const todayPlanType = useMemo(() => {
-    const plan = clientData?.client?.training_plan
-    if (!plan?.days?.length) return null
-    const now = new Date()
-    const taipeiStr = now.toLocaleDateString('en-CA', { timeZone: 'Asia/Taipei' })
-    const taipeiDate = new Date(taipeiStr + 'T12:00:00')
-    const jsDay = taipeiDate.getDay()
-    const dow = jsDay === 0 ? 7 : jsDay
-    const todayPlan = plan.days.find((d: any) => d.dayOfWeek === dow)
-    if (!todayPlan) return 'rest'
-    // 將課表 label 映射到 training_type（共用邏輯，見 lib/training-split）
-    return labelToTrainingType(todayPlan.label)
-  }, [clientData?.client?.training_plan])
+  // 正在看的那天（selectedDate）是星期幾。切到過去日期補記時，課表／碳水都要跟那天走，不是今天。
+  const selectedDow = useMemo(() => getTaipeiDayOfWeekOf(selectedDate), [selectedDate])
+
+  // 訓練計畫 → 這天（selectedDate）的 training_type 預設值（名稱沿用 todayPlanType）
+  const todayPlanType = useMemo(
+    () => scheduledTrainingType(clientData?.client?.training_plan, selectedDow),
+    [clientData?.client?.training_plan, selectedDow]
+  )
 
   // 首頁一鍵訓練的「主項 + 上次幾公斤」：主項取課表當天第一個正式動作（抓不到才退回
   // 一個 type 一個固定主項的舊對照表），上次重量取同一個動作最近一筆 compound_weight。
   // 只有這兩個都算得出來，選完分化才問得出「一格數字」。
   const quickMainLift = useMemo(() => {
-    const plan = clientData?.client?.training_plan
-    const dow = getTaipeiDayOfWeek()
-    const todayPlan = plan?.days?.find((d: { dayOfWeek: number }) => d.dayOfWeek === dow)
+    const todayPlan = planDayOf(clientData?.client?.training_plan, selectedDow)
     const name = mainLiftOfPlanDay(todayPlan)
       ?? (todayPlanType ? DEFAULT_COMPOUND_LIFT[todayPlanType] : null)
       ?? null
     if (!name) return { name: null, lastWeight: null }
     const prev = (clientData?.trainingLogs || [])
-      .filter((l: any) => l.compound_weight != null && l.date !== today && compoundLiftOf(l) === name)
+      .filter((l: any) => l.compound_weight != null && l.date !== selectedDate && compoundLiftOf(l) === name)
       .sort((a: any, b: any) => b.date.localeCompare(a.date))[0]
     return { name, lastWeight: prev?.compound_weight != null ? Number(prev.compound_weight) : null }
-  }, [clientData?.client?.training_plan, clientData?.trainingLogs, todayPlanType, today])
+  }, [clientData?.client?.training_plan, clientData?.trainingLogs, todayPlanType, selectedDow, selectedDate])
 
   // 課表卡手動切分化時，連動下方訓練紀錄表單的預選類型（null = 沿用 todayPlanType）
   const [switchedTrainingType, setSwitchedTrainingType] = useState<string | null>(null)
@@ -2782,7 +2774,7 @@ export default function StudentDashboard() {
 
       {/* 法律連結 footer */}
       <div className="max-w-4xl mx-auto px-4 pb-24 pt-4">
-        <div className="text-center text-[11px] text-gray-400 space-x-2 border-t border-gray-100 pt-3">
+        <div className="text-center text-xs text-gray-400 space-x-2 border-t border-gray-100 pt-3">
           <Link href="/terms" className="hover:underline">服務條款</Link>
           <span>·</span>
           <Link href="/privacy" className="hover:underline">隱私政策</Link>
@@ -2791,7 +2783,7 @@ export default function StudentDashboard() {
           <span>·</span>
           <Link href="/refund-policy" className="hover:underline">退費政策</Link>
         </div>
-        <p className="text-center text-[11px] text-gray-300 mt-2">
+        <p className="text-center text-xs text-gray-300 mt-2">
           本服務為健康管理工具，不構成醫療建議。緊急情況請撥 119。
         </p>
       </div>
