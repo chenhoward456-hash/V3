@@ -10,7 +10,7 @@ import FoodSearch, { type AddedFood } from './FoodSearch'
  * ④ 記一餐（底部彈出）：三個數字欄＋−/+＋快速鍵，即時「這餐 X kcal · 記完還剩 Y」。
  * 送出走現有 PATCH mode:'add'（新建列會帶 compliant: null，不灌水）。
  * 「沒算克數」→ 粗估整天（沿用 NutritionLog 的 ROUGH_ESTIMATES），走 PATCH mode:'set'。
- * 「搜尋食物」（FoodSearch）：選食物＋克數 → 換算的 P/C/F 加進三格；送出仍是三格總數，PATCH 欄位不變。
+ * 「搜尋食物」（FoodSearch）：選食物＋份量（單位或克數）→ 換算的 P/C/F 加進三格；送出仍是三格總數，PATCH 欄位不變。
  * 「最近記過」本輪不做（沒有每餐明細資料，等 meal_entries migration 套用）。
  */
 
@@ -34,6 +34,8 @@ interface LogMealSheetProps {
   /** 粗估整天：PATCH set（目標 × multiplier） */
   onSubmitRough: (multiplier: number) => Promise<boolean>
   simpleMode?: boolean
+  /** 自訂食物 localStorage 分學員存（v3:customFoods:<clientId>） */
+  clientId?: string
 }
 
 const ROWS: { key: Macro; label: string; quick: [number, number]; step: number }[] = [
@@ -44,7 +46,11 @@ const ROWS: { key: Macro; label: string; quick: [number, number]; step: number }
 
 const r1 = (n: number) => Math.round(n * 10) / 10
 
-export default function LogMealSheet({ onClose, eaten, target, onSubmitMeal, onSubmitRough, simpleMode }: LogMealSheetProps) {
+/** 「白飯 1 碗（160g）」／「雞胸肉 120g」／「蛋白棒 1 份」 */
+const addedLabel = (a: AddedFood) =>
+  a.portion ? `${a.name} ${a.portion}${a.grams != null ? `（${a.grams}g）` : ''}` : `${a.name} ${a.grams ?? 0}g`
+
+export default function LogMealSheet({ onClose, eaten, target, onSubmitMeal, onSubmitRough, simpleMode, clientId }: LogMealSheetProps) {
   const [vals, setVals] = useState<Record<Macro, string>>({ protein: '', carbs: '', fat: '' })
   const [mode, setMode] = useState<'meal' | 'rough'>('meal')
   const [saving, setSaving] = useState(false)
@@ -144,12 +150,12 @@ export default function LogMealSheet({ onClose, eaten, target, onSubmitMeal, onS
 
           {mode === 'meal' ? (
             <>
-              <FoodSearch onAdd={addFood} />
+              <FoodSearch onAdd={addFood} clientId={clientId} />
               {added.length > 0 && (
                 <ul aria-label="這餐已加的食物" className="mb-1 flex flex-wrap gap-1.5">
                   {added.map(a => (
                     <li key={a.key} className="inline-flex items-center gap-1 pl-2.5 rounded-lg bg-page text-[13px] text-slate-700 tabular-nums max-w-full">
-                      <span className="truncate">{a.name} {a.grams}g</span>
+                      <span className="truncate">{addedLabel(a)}</span>
                       <button
                         type="button"
                         onClick={() => removeFood(a.key)}

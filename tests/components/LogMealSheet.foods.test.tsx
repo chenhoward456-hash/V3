@@ -135,3 +135,203 @@ describe('LogMealSheet 搜尋食物', () => {
     expect(input(/蛋白質/).value).toBe('10.8')
   })
 })
+
+// ── 份量單位＋自訂食物 ───────────────────────────────────────────
+const RICE_U = {
+  ...RICE, commonLabel: '白飯',
+  units: [{ label: '1 碗', g: 160, src: '衛福部食物代換表' }, { label: '半碗', g: 80, src: '衛福部食物代換表' }],
+}
+const TOFU_U = {
+  id: 'H0100101', name: '傳統豆腐', kcal: 88, protein: 8.5, carbs: 4.4, fat: 3.4, needsReview: false,
+  units: [{ label: '1 盒', g: 300, src: 'V3 估計（市售盒裝約 300g）' }],
+}
+
+function mockLocalStorage() {
+  const store = new Map<string, string>()
+  const ls = {
+    getItem: vi.fn((k: string) => store.get(k) ?? null),
+    setItem: vi.fn((k: string, v: string) => { store.set(k, String(v)) }),
+    removeItem: vi.fn((k: string) => { store.delete(k) }),
+    clear: vi.fn(() => store.clear()),
+    key: vi.fn(() => null),
+    get length() { return store.size },
+  }
+  Object.defineProperty(window, 'localStorage', { value: ls, configurable: true })
+  return { store, ls }
+}
+
+describe('LogMealSheet 份量單位與自訂食物', () => {
+  let ls: ReturnType<typeof mockLocalStorage>
+  beforeEach(() => {
+    calls = []
+    mockShowToast.mockReset()
+    ls = mockLocalStorage()
+    globalThis.fetch = vi.fn(async (url: any, init?: RequestInit) => {
+      const u = String(url)
+      calls.push({ url: u, init })
+      if (u.startsWith('/api/foods/search')) {
+        const q = decodeURIComponent(u.split('q=')[1] ?? '')
+        const foods = q.includes('白飯') ? [RICE_U] : q.includes('豆腐') ? [TOFU_U] : q.includes('雞胸') ? [CHICKEN] : []
+        return { ok: true, json: async () => ({ foods }) } as any
+      }
+      return { ok: true, json: async () => ({ success: true }) } as any
+    }) as any
+  })
+
+  const search = (q: string) => fireEvent.change(screen.getByRole('searchbox', { name: '搜尋食物' }), { target: { value: q } })
+
+  it('白飯預設 1 碗 → ＋0.5 → 1.5 碗＝240g；加入後三格＝240g 換算；PATCH payload 欄位不變', async () => {
+    const { onMutate } = renderCard()
+    search('白飯')
+    fireEvent.click(await screen.findByRole('button', { name: /^白飯/ }))
+    expect(screen.getByRole('button', { name: '1 碗 160g' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: '半碗 80g' })).toHaveAttribute('aria-pressed', 'false')
+    expect(screen.getByRole('button', { name: '用克數' })).toBeInTheDocument()
+    expect(screen.getByLabelText('數量')).toHaveTextContent('1')
+    expect(screen.getByText('= 160g')).toBeInTheDocument()
+    expect(screen.queryByText('約')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '數量加 0.5' }))
+    expect(screen.getByLabelText('數量')).toHaveTextContent('1.5')
+    expect(screen.getByText('= 240g')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '加入這餐' }))
+
+    // 240g：P 3.1×2.4=7.44 → 7.4、C 41×2.4=98.4、F 0.3×2.4=0.72 → 0.7
+    expect(input(/蛋白質/).value).toBe('7.4')
+    expect(input(/碳水/).value).toBe('98.4')
+    expect(input(/脂肪/).value).toBe('0.7')
+    const list = screen.getByRole('list', { name: '這餐已加的食物' })
+    expect(within(list).getByText('白飯 1.5 碗（240g）')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '記下這餐' }))
+    await waitFor(() => expect(onMutate).toHaveBeenCalled())
+    const patches = calls.filter(c => c.init?.method === 'PATCH')
+    expect(patches).toHaveLength(1)
+    // 7.4*4 + 98.4*4 + 0.7*9 = 429.5 → kcalOf 四捨五入
+    const body = JSON.parse(String(patches[0].init!.body))
+    expect(Object.keys(body).sort()).toEqual(['calories', 'carbs_grams', 'clientId', 'date', 'fat_grams', 'mode', 'protein_grams'])
+    expect(body).toMatchObject({ clientId: 'code-1', date: '2026-11-30', mode: 'add', protein_grams: 7.4, carbs_grams: 98.4, fat_grams: 0.7 })
+  })
+
+  it('數量下限 0.5；切「用克數」仍是原本的克數輸入；清單顯示「白飯 120g」', async () => {
+    renderCard()
+    search('白飯')
+    fireEvent.click(await screen.findByRole('button', { name: /^白飯/ }))
+    fireEvent.click(screen.getByRole('button', { name: '數量減 0.5' }))
+    expect(screen.getByLabelText('數量')).toHaveTextContent('0.5')
+    expect(screen.getByRole('button', { name: '數量減 0.5' })).toBeDisabled()
+    expect(screen.getByText('= 80g')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '用克數' }))
+    const grams = screen.getByLabelText('份量 g') as HTMLInputElement
+    expect(grams.value).toBe('100')
+    fireEvent.click(screen.getByRole('button', { name: '份量加 10' }))
+    fireEvent.click(screen.getByRole('button', { name: '份量加 10' }))
+    expect(grams.value).toBe('120')
+    fireEvent.click(screen.getByRole('button', { name: '加入這餐' }))
+    expect(input(/碳水/).value).toBe('49.2')
+    expect(within(screen.getByRole('list', { name: '這餐已加的食物' })).getByText('白飯 120g')).toBeInTheDocument()
+  })
+
+  it('沒有 units 的食物維持只有克數；V3 估計的單位標「約」', async () => {
+    renderCard()
+    search('雞胸')
+    fireEvent.click(await screen.findByRole('button', { name: /去皮清肉/ }))
+    expect(screen.queryByRole('button', { name: '用克數' })).not.toBeInTheDocument()
+    expect(screen.getByLabelText('份量 g')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '換一個' }))
+
+    search('豆腐')
+    fireEvent.click(await screen.findByRole('button', { name: /傳統豆腐/ }))
+    expect(screen.getByText('= 300g')).toBeInTheDocument()
+    expect(screen.getByText('約')).toHaveClass('text-xs')
+  })
+
+  it('自訂食物：新增 → 存 localStorage → 再搜得到、排最前並標「我的」→ 1.5 份加入三格正確 → PATCH 欄位不變', async () => {
+    const { onMutate } = renderCard()
+    search('蛋白棒')
+    fireEvent.click(await screen.findByRole('button', { name: '找不到？自己新增' }))
+    expect(screen.getByText('目前只存在這支手機，換手機不會帶過去')).toHaveClass('text-xs')
+    expect((screen.getByLabelText('名稱') as HTMLInputElement).value).toBe('蛋白棒')
+    const save = screen.getByRole('button', { name: '存起來並選用' })
+    expect(save).toBeDisabled()
+    fireEvent.change(screen.getByLabelText('蛋白 g'), { target: { value: '20' } })
+    fireEvent.change(screen.getByLabelText('碳水 g'), { target: { value: '22.5' } })
+    fireEvent.change(screen.getByLabelText('脂肪 g'), { target: { value: '7' } })
+    expect(save).toBeEnabled()
+    fireEvent.click(save)
+
+    const stored = JSON.parse(ls.store.get('v3:customFoods:code-1')!)
+    expect(stored).toHaveLength(1)
+    // kcal 留空 → 20*4 + 22.5*4 + 7*9 = 233
+    expect(stored[0]).toMatchObject({ name: '蛋白棒', servingG: null, protein: 20, carbs: 22.5, fat: 7, kcal: 233 })
+
+    // 存完直接選用：單位只有「1 份」，沒填克數就沒有「用克數」
+    expect(screen.getByRole('button', { name: '1 份' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.queryByRole('button', { name: '用克數' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '加入這餐' }))
+    expect(input(/蛋白質/).value).toBe('20')
+
+    // 再搜一次：本地結果排最前面、標「我的」
+    search('蛋白')
+    const rows = await screen.findAllByRole('button', { name: /蛋白棒/ })
+    const mine = rows.find(r => within(r).queryByText('我的'))!
+    expect(mine).toBeInTheDocument()
+    fireEvent.click(mine)
+    fireEvent.click(screen.getByRole('button', { name: '數量加 0.5' }))
+    fireEvent.click(screen.getByRole('button', { name: '加入這餐' }))
+    expect(input(/蛋白質/).value).toBe('50')
+    expect(input(/碳水/).value).toBe('56.3')
+    expect(input(/脂肪/).value).toBe('17.5')
+    const list = screen.getByRole('list', { name: '這餐已加的食物' })
+    expect(within(list).getByText('蛋白棒 1 份')).toBeInTheDocument()
+    expect(within(list).getByText('蛋白棒 1.5 份')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '記下這餐' }))
+    await waitFor(() => expect(onMutate).toHaveBeenCalled())
+    const patches = calls.filter(c => c.init?.method === 'PATCH')
+    expect(patches).toHaveLength(1)
+    // 50*4 + 56.3*4 + 17.5*9 = 582.7 → 583
+    expect(JSON.parse(String(patches[0].init!.body))).toEqual({
+      clientId: 'code-1', date: '2026-11-30', mode: 'add', protein_grams: 50, carbs_grams: 56.3, fat_grams: 17.5, calories: 583,
+    })
+  })
+
+  it('自訂食物有填每份克數 → 可切克數；「⋯」刪除（confirm）', async () => {
+    renderCard()
+    search('雞腿便當')
+    fireEvent.click(await screen.findByRole('button', { name: '找不到？自己新增' }))
+    fireEvent.click(screen.getByRole('button', { name: '填克數' }))
+    fireEvent.change(screen.getByLabelText('每份克數'), { target: { value: '400' } })
+    fireEvent.change(screen.getByLabelText('蛋白 g'), { target: { value: '40' } })
+    fireEvent.change(screen.getByLabelText('碳水 g'), { target: { value: '100' } })
+    fireEvent.change(screen.getByLabelText('脂肪 g'), { target: { value: '20' } })
+    fireEvent.change(screen.getByLabelText('kcal'), { target: { value: '800' } })
+    fireEvent.click(screen.getByRole('button', { name: '存起來並選用' }))
+    expect(screen.getByRole('button', { name: '1 份 400g' })).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(screen.getByRole('button', { name: '用克數' }))
+    fireEvent.click(screen.getByRole('button', { name: '200g' }))
+    fireEvent.click(screen.getByRole('button', { name: '加入這餐' }))
+    expect(input(/蛋白質/).value).toBe('20')
+    expect(input(/碳水/).value).toBe('50')
+    expect(within(screen.getByRole('list', { name: '這餐已加的食物' })).getByText('雞腿便當 200g')).toBeInTheDocument()
+
+    search('便當')
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
+    fireEvent.click(await screen.findByRole('button', { name: '刪除 雞腿便當' }))
+    expect(JSON.parse(ls.store.get('v3:customFoods:code-1')!)).toHaveLength(1)
+    fireEvent.click(screen.getByRole('button', { name: '刪除 雞腿便當' }))
+    expect(confirm).toHaveBeenCalledTimes(2)
+    expect(JSON.parse(ls.store.get('v3:customFoods:code-1')!)).toHaveLength(0)
+    expect(screen.queryByRole('button', { name: '刪除 雞腿便當' })).not.toBeInTheDocument()
+    confirm.mockRestore()
+  })
+
+  it('localStorage JSON 壞掉 → 當空，不會炸', async () => {
+    ls.store.set('v3:customFoods:code-1', '{not json')
+    renderCard()
+    search('白飯')
+    expect(await screen.findByRole('button', { name: /^白飯/ })).toBeInTheDocument()
+    expect(screen.queryByText('我的')).not.toBeInTheDocument()
+  })
+})
