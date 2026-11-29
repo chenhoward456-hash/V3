@@ -1037,11 +1037,58 @@ export default function ClientDashboard() {
             ...(c.wellness_enabled ? [{ id: 'section-wellness', icon: <Smile size={16} className="text-slate-500" />, label: '感受', completed: !!todayWellness }] : []),
             ...(c.training_enabled ? [{ id: 'section-training', icon: <Dumbbell size={16} className="text-slate-500" />, label: '訓練', completed: !!todayTraining }] : []),
           ]
-          // 這張卡負責的每一項都記完了 → 收成一行（東西全在，點一下展開）
-          const allDone = sections.length > 0 && sections.every(x => x.completed)
+          // ⚠️ 2026-11-29：拿掉「今天 N 項都記完了」整張收合——五項全記完不是「今天完成」，體重記了才是。
+          // 體重留在上面；其他四件（含下面這張今日營養攝取卡）收進 QuickActions 的「加分（可選）」，預設收起來。
+          // === 今日營養攝取：4 個 macro 進度條 + 記錄（拖進度條 / ＋記一餐）===
+          // Howard 反映首頁營養只有碳水一個數字、只能按達標/沒達標，會忘記今天吃多少。
+          // 這張卡讓他看已吃/還差、拖進度條或記一餐把「實秤」覆寫掉「達標」自動帶的目標值。
+          const nutritionIntakeNode = showNutritionIntake ? (() => {
+            // 當日碳水目標：Peak Week 當日計畫 > 碳循環當日值 > 固定目標（與 QuickActions/onQuickNutrition 同一套解析）
+            const effCarbs = peakDayForSelected?.carbs
+              ?? ((c.carbs_training_day && c.carbs_rest_day)
+                ? (isTrainingDayResolved ? c.carbs_training_day : c.carbs_rest_day)
+                : c.carbs_target)
+            const effProtein = peakDayForSelected?.protein ?? c.protein_target
+            const effFat = peakDayForSelected?.fat ?? c.fat_target
+            // 熱量目標＝當日三大巨量加總（碳水用碳循環當日值）→ 三大滿格時熱量條剛好滿，彼此一致。
+            // 不用固定 calories_target（Howard 2026-07-29 拍板）。巨量不齊時 fallback calories_target。
+            const macroSum = (effProtein != null && effCarbs != null && effFat != null)
+              ? Math.round(effProtein * 4 + effCarbs * 4 + effFat * 9)
+              : null
+            const effCals = macroSum ?? c.calories_target ?? null
+            const dayLabel = peakDayForSelected?.label
+              ?? ((c.carbs_training_day && c.carbs_rest_day) ? (isTrainingDayResolved ? '訓練日' : '休息日') : null)
+            // 今天已經記過飲食 → 收成一行（見 components/client/DoneCollapse.tsx）。
+            // summary 講**結果**不是講「已完成」：收起來之後那一行要還有資訊量。
+            const loggedCals = todayNutrition?.calories != null ? Math.round(Number(todayNutrition.calories)) : null
+            const nutritionSummary = loggedCals != null && effCals != null
+              ? `今天吃了 ${loggedCals} / ${effCals} kcal`
+              : loggedCals != null ? `今天吃了 ${loggedCals} kcal` : '今天的飲食記過了'
+            return (
+              <SectionErrorBoundary name="today-nutrition-intake">
+                <DoneCollapse done={!!todayNutrition} summary={nutritionSummary}>
+                <TodayNutritionIntake
+              healthScreening={c.health_screening}
+                  clientCode={c.unique_code}
+                  date={today}
+                  caloriesTarget={effCals}
+                  proteinTarget={effProtein}
+                  carbsTarget={effCarbs}
+                  fatTarget={effFat}
+                  intake={todayNutrition}
+                  dayLabel={dayLabel}
+                  simpleMode={c.simple_mode}
+                  onMutate={mutateAndRefreshEngine}
+                />
+                </DoneCollapse>
+              </SectionErrorBoundary>
+            )
+          })() : null
           return (
-          <DoneCollapse done={allDone} summary={`今天 ${sections.length} 項都記完了`}>
           <QuickActions
+            bonusSlot={nutritionIntakeNode}
+            // 沒開體重的學員沒有「必做」可看 → 加分區直接攤開，不然首頁什麼都沒有
+            bonusDefaultOpen={!c.body_composition_enabled}
             enabledSections={sections}
             topSummary={{
               weight: latestBodyData?.weight,
@@ -1218,55 +1265,8 @@ export default function ClientDashboard() {
               } catch { showToast('記錄失敗，請重試', 'error'); return false }
             }}
           />
-          </DoneCollapse>
           )
         })()}
-
-        {/* === 今日營養攝取：4 個 macro 進度條 + 記錄（拖進度條 / ＋記一餐）=== */}
-        {/* Howard 反映首頁營養只有碳水一個數字、只能按達標/沒達標，會忘記今天吃多少。 */}
-        {/* 這張卡讓他看已吃/還差、拖進度條或記一餐把「實秤」覆寫掉「達標」自動帶的目標值。 */}
-        {view === 'home' && isToday && showNutritionIntake && (() => {
-            // 當日碳水目標：Peak Week 當日計畫 > 碳循環當日值 > 固定目標（與 QuickActions/onQuickNutrition 同一套解析）
-            const effCarbs = peakDayForSelected?.carbs
-              ?? ((c.carbs_training_day && c.carbs_rest_day)
-                ? (isTrainingDayResolved ? c.carbs_training_day : c.carbs_rest_day)
-                : c.carbs_target)
-            const effProtein = peakDayForSelected?.protein ?? c.protein_target
-            const effFat = peakDayForSelected?.fat ?? c.fat_target
-            // 熱量目標＝當日三大巨量加總（碳水用碳循環當日值）→ 三大滿格時熱量條剛好滿，彼此一致。
-            // 不用固定 calories_target（Howard 2026-07-29 拍板）。巨量不齊時 fallback calories_target。
-            const macroSum = (effProtein != null && effCarbs != null && effFat != null)
-              ? Math.round(effProtein * 4 + effCarbs * 4 + effFat * 9)
-              : null
-            const effCals = macroSum ?? c.calories_target ?? null
-            const dayLabel = peakDayForSelected?.label
-              ?? ((c.carbs_training_day && c.carbs_rest_day) ? (isTrainingDayResolved ? '訓練日' : '休息日') : null)
-            // 今天已經記過飲食 → 收成一行（見 components/client/DoneCollapse.tsx）。
-            // summary 講**結果**不是講「已完成」：收起來之後那一行要還有資訊量。
-            const loggedCals = todayNutrition?.calories != null ? Math.round(Number(todayNutrition.calories)) : null
-            const nutritionSummary = loggedCals != null && effCals != null
-              ? `今天吃了 ${loggedCals} / ${effCals} kcal`
-              : loggedCals != null ? `今天吃了 ${loggedCals} kcal` : '今天的飲食記過了'
-            return (
-              <SectionErrorBoundary name="today-nutrition-intake">
-                <DoneCollapse done={!!todayNutrition} summary={nutritionSummary}>
-                <TodayNutritionIntake
-              healthScreening={c.health_screening}
-                  clientCode={c.unique_code}
-                  date={today}
-                  caloriesTarget={effCals}
-                  proteinTarget={effProtein}
-                  carbsTarget={effCarbs}
-                  fatTarget={effFat}
-                  intake={todayNutrition}
-                  dayLabel={dayLabel}
-                  simpleMode={c.simple_mode}
-                  onMutate={mutateAndRefreshEngine}
-                />
-                </DoneCollapse>
-              </SectionErrorBoundary>
-            )
-          })()}
 
         {/* 首次來訪導覽 banner（dismissible）*/}
         {view === 'home' && isToday && <WelcomeBanner clientId={clientId as string} isNew={isNewClient} />}
