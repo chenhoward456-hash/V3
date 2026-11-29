@@ -699,7 +699,7 @@ export default function ClientDashboard() {
       try { const u = new URL(window.location.href); u.searchParams.set('openExternalBrowser', '1'); return u.toString() } catch { return window.location.href }
     })()
     return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center px-6">
+      <div className="min-h-screen bg-page flex items-center justify-center px-6">
         <div className="text-center max-w-sm">
           <div className="text-5xl mb-4">🔗</div>
           <h1 className="text-xl font-bold text-gray-900 mb-2">請用 Safari 開啟</h1>
@@ -733,7 +733,7 @@ export default function ClientDashboard() {
 
   if (isLoading) {
     return (
-      <div className="min-h-screen bg-gray-50">
+      <div className="min-h-screen bg-page">
         {/* Skeleton header bar */}
         <div className="bg-white shadow-sm px-4 py-4">
           <div className="max-w-md mx-auto flex items-center justify-between">
@@ -780,7 +780,7 @@ export default function ClientDashboard() {
     const isSuspended = error.message.includes('暫停')
     const isExpired = error.message.includes('過期')
     return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center px-4">
+      <div className="min-h-screen bg-page flex items-center justify-center px-4">
         <div className="text-center max-w-sm">
           <div className="text-5xl mb-4">{isSuspended ? '⛔' : isExpired ? '⏰' : '❌'}</div>
           <h1 className="text-2xl font-bold text-gray-900 mb-2">{isSuspended ? '帳號已暫停' : isExpired ? '帳號已過期' : '載入失敗'}</h1>
@@ -802,7 +802,7 @@ export default function ClientDashboard() {
 
   if (!clientData?.client) {
     return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center">
+      <div className="min-h-screen bg-page flex items-center justify-center">
         <div className="text-center">
           <h1 className="text-2xl font-bold text-gray-900 mb-4">找不到學員資料</h1>
           <p className="text-gray-600">請確認網址是否正確</p>
@@ -827,7 +827,7 @@ export default function ClientDashboard() {
   if (useNewUserMode) {
     return (
       <ErrorBoundary>
-        <div className="min-h-screen bg-gray-50">
+        <div className="min-h-screen bg-page">
           {/* ConsentGate 已移至 app/c/[clientId]/layout.tsx，包住所有子頁（含血檢路由） */}
           <NewUserLanding
             client={c}
@@ -843,7 +843,7 @@ export default function ClientDashboard() {
 
   return (
     <ErrorBoundary>
-    <div className={`min-h-screen bg-gray-50 ${view === 'home' ? homeStyles.home : tabStyles.shell}`}>
+    <div className={`min-h-screen bg-page ${view === 'home' ? homeStyles.home : tabStyles.shell}`}>
       {/* 法律同意 gate 已移至 app/c/[clientId]/layout.tsx（包住所有子頁，含血檢路由） */}
 
       <div className={`max-w-4xl mx-auto px-4 pt-6 pb-24 ${view === 'home' ? homeStyles.content : tabStyles.content}`}>

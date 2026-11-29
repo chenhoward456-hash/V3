@@ -19,21 +19,26 @@
 - **品牌/互動色 = 臨床海軍藍**（連結、主要按鈕、可點元素、選取態）。2026-07-11 Howard 拍板，取代 Tailwind 預設藍（去 AI 味：預設藍是 AI 產出網站的公約數）。
   - `primary` `#1E4A73`（primary-600）/ hover `#16385A`（primary-700）/ 淺底 `#F0F5FA`（primary-50，少用）。
   - 完整 50–900 色階定義在 `tailwind.config.ts` 的 `primary`；**code 一律用 `primary-*` token，禁用 `blue-*` 死值**（2026-07-11 已全站替換 ~1086 處）。
-- **語意狀態色 — 只准用在血檢/訓練/健康狀態，嚴禁裝飾**：
-  - 🟢 正常/最佳/達標：emerald `#059669`（文字/點）、`#ecfdf5`（淺底）
-  - 🟡 需注意：amber `#d97706` / `#fffbeb`
-  - 🔴 異常/警告：rose `#e11d48` / `#fff1f2`
-  - **規則**：看到紅/黃/綠，使用者就該理解成「這是一個狀態」。任何「只是想讓卡片好看」的彩色一律改中性灰。
+- **語意狀態色 — 只准用在血檢/訓練/健康狀態，嚴禁裝飾**（2026-11-30 起文字/小字一律用 700 階，對比才及格；500/600 階只准當圓點）：
+  - 🟢 正常/最佳/達標：`ok` `#047857`（emerald-700，文字）、`ok-bg` `#ECFDF5`（淺底）、圓點可用 `#10B981`
+  - 🟡 需注意：`warn` `#B45309`（amber-700）/ `warn-bg` `#FFFBEB`
+  - 🔴 異常/警告：`bad` `#BE123C`（rose-700）/ `bad-bg` `#FFF1F2`
+  - 舊值 `#059669`／`#d97706`／`#e11d48` 當小字對比只有 3.8／3.2／4.5，不再用於文字。
+  - **規則**：看到紅/黃/綠，使用者就該理解成「這是一個狀態」。任何「只是想讓卡片好看」的彩色一律改中性灰。RPE 是處方不是狀態，不上色。
 - **中性灰（其餘一切的底色）**：
-  - 文字主 `#0f172a`(slate-900)、次 `#475569`(slate-600)、弱 `#94a3b8`(slate-400)
-  - 卡片底 `#ffffff`、頁底 `#f8fafc`(slate-50)、邊框 `#e2e8f0`(slate-200)、分隔 `#f1f5f9`(slate-100)
+  - 文字主 `#0f172a`(slate-900)、次 `#475569`(slate-600)、弱 `text-3` `#5B6B7F`（白底 5.45:1；取代 `#94a3b8`/`text-gray-400` 當弱字，後者只准當 placeholder/停用態）
+  - 卡片底 `#ffffff`、頁底 `page` `#F5F6F7`（學員端全頁統一）、邊框 `#e2e8f0`(slate-200)、分隔 `#f1f5f9`(slate-100)
+- **墨色主卡（ink）**：每個畫面最多一張「主卡」可用墨色底 `ink-900` `#0E1A22`（面上次層 `ink-700` `#263138`、分隔 `ink-600` `#39434A`），上面的字用 `on-ink` `#F1F5F9`／弱字 `on-ink-muted` `#AEBBC6`／強調 `on-ink-accent` `#C9DCEB`。只給「今天該做什麼」這種主資訊（今日課表、今天還能吃），其餘卡片照舊白卡。
+- **營養素條**：蛋白/碳水/脂肪用海軍藍深淺（`macro-p` `#1E4A73`／`macro-c` `#3D6E9E`／`macro-f` `#8A9AAE`，軌道 `macro-track` `#E9EEF3`），不用紅黃綠。
 - **禁用**：紫、橙、靛、青、粉、teal、yellow 等裝飾色系（目前全站 13 色系 → 收斂成 藍 + 紅黃綠語意 + 灰）。漸層按鈕、彩色 icon 圓圈一律不用。
 - **狀態色點規範**：狀態優先用「中性卡 + 一顆小色點/小標籤」呈現，不要整片色底（見 TrainingLog 準備度卡的做法 commit 7341aab）。
 
 ## Typography
 - **body 字族首選：Noto Sans TC**（中文站，中文渲染一致性優先），拉丁 fallback Inter，鏈尾 system-ui。實際鏈：`var(--font-noto-sans-tc), var(--font-inter), system-ui, -apple-system, sans-serif`（`app/globals.css`）。
 - **標題（h1–h6 / .doc-title）**：Playfair Display 只涵蓋拉丁字，**中文必須 fallback 到 Noto Sans TC**（`var(--font-playfair), var(--font-noto-sans-tc), serif`），不准讓中文掉進系統明體。
-- **數據/數字**：`font-variant-numeric: tabular-nums`（表格/趨勢數字對齊）。
+- **數據/數字**：`font-variant-numeric: tabular-nums`（表格/趨勢數字對齊）。大數字用 Inter 800（`font-extrabold`），數字字級 52／30／22px。
+- **學員端字級（2026-11-30）**：標題 20／17、內文 15、標籤 13、**最小 12px**（不再用 11px，BottomNav 標籤除外）。弱字一律 `text-text-3`，不用 `text-gray-400`。
+- **學員端圓角／觸控**：卡 16、主卡 20、按鈕 12、輸入框 10；可點元素高 ≥44px。
 - **載入**：全走 next/font/google（Noto Sans TC 只載 400/500/600/700，display swap），不掛 CDN `<link>`。
 - （註：2026-06-13 原案寫「單一字族 Geist」，但 code 從未導入 Geist；2026-07-04 依實況+Howard 同意改記為 Noto Sans TC 優先。）
 - **字級（rem）**：hero 1.5、h2 1.25、h3 1.0625、body 0.875、label/caption 0.75、micro 0.6875。粗細：標題 600、內文 400、強調 500。
@@ -68,4 +73,5 @@
 | 2026-06-13 | 建立設計系統（臨床級 premium、顏色只做語意、單一字族 Geist、放寬留白）| Howard：訓練端「不專業俐落」+ 全站 13 色系太躁。收斂為 藍+紅黃綠語意+灰，一次定北極星。 |
 | 2026-07-04 | 字體北極星改為 **body 首選 Noto Sans TC**（Inter 為拉丁 fallback），標題 h1–h6/.doc-title 的 Playfair 後面補 Noto Sans TC fallback；並修正 Typography 段落與 code 實況不符的「單一字族 Geist」記載（Geist 從未進 code）。 | 中文渲染一致性：Playfair 無中文字形，中文標題會掉進系統明體、跟內文打架（docs/PRODUCT_AUDIT_RETENTION.md 早已標記）。Howard 2026-07-04 口頭同意，屬 2026-07-02 臨床決策包收尾。 |
 | 2026-07-11 | 全站 de-AI pass（commit a610292）：emoji 規範真正落地——標題 emoji 全拔、⚠️ 前綴移除（留語意色）、🟢🟡🔴 改 CSS 色點、/admin header 收斂成一實心藍＋ghost、表格 emoji 鏈改單字 chip、MY DATA 黑卡改白卡。保留：BottomNav 導覽、LINE/推播訊息內容、DailyWellness 評分表情按鈕（待議）。 | Howard：後台/儀表板「AI 感」稽核後拍板全修。emoji-as-icon 是 AI 生成介面最大特徵。 |
+| 2026-11-30 | 學員端訓練／飲食改版配色（Howard 2026-11-30 核准）：①墨色主卡 `ink-900 #0E1A22`（每畫面最多一張，承接學員頁既有 `#172026` 深色頭）；②學員端頁底統一 `page #F5F6F7`（取代 `#f8fafc`／`bg-gray-50` 混用）；③狀態色文字改 700 階 `ok #047857`／`warn #B45309`／`bad #BE123C`；④弱字 `text-3 #5B6B7F` 取代 `text-gray-400`；⑤最小字 12px。token 定義在 `tailwind.config.ts`。 | 舊狀態色與 `#94a3b8` 當小字對比不及格（3.2–3.8 / 2.5）；頁底三套色並存；墨色頭已在學員頁使用，正式寫進規範。設計稿：`gb_v3review_tmp/impl/mockups/`。 |
 | 2026-06-22 | 學員儀表板全面執行此規範（41 個 component 收斂）：殺光漸層（卡片→白底細灰框、按鈕→實心藍）、裝飾色（靛/紫/青/粉/橙/黃）一律轉中性灰、真狀態統一 emerald/amber/rose、卡片統一 `rounded-2xl p-5`。**順序重排**：一鍵打卡上移到判決卡之前、推播開通下移、移除體重/倒數/streak 重複顯示（備賽作戰室為單一真相）。實測 prod 0 漸層/0 裝飾色。| Howard：「重新沉一次儀表板美感+順序」、選「極簡臨床做到位」。**準則可演進**：強制紀律是手段，目的是 premium+好用；未做的獨立子頁（overview/help/timeline/showcase/welcome/upload）待後續。 |
