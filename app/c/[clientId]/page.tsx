@@ -503,6 +503,9 @@ export default function ClientDashboard() {
   const [switchedTrainingType, setSwitchedTrainingType] = useState<string | null>(null)
   // 課表卡目前顯示的是哪一天（dayOfWeek）。拉A / 拉B 同類型，記錄表單要靠這個才知道帶哪一天的動作
   const [selectedPlanDow, setSelectedPlanDow] = useState<number | null>(null)
+  // 「計畫」分頁頂端分段切換（訓練｜飲食｜補品）。null = 沿用預設（今天有排課→訓練，否則→飲食）。
+  // 只是 state，不改路由。
+  const [planSegChoice, setPlanSegChoice] = useState<'training' | 'nutrition' | 'supplement' | null>(null)
 
   // 統一判斷今天是否為訓練日：已填記錄優先，沒填就看課表
   // 這樣碳水循環在你還沒填記錄時就能正確顯示訓練日碳水
@@ -821,6 +824,21 @@ export default function ClientDashboard() {
   // （避免重複記錄；沒 target 的學員這張卡不出現，仍保留舊 tile 才不會沒地方記飲食）
   const hasNutritionTargets = !!(c.calories_target || c.protein_target || c.carbs_target || c.fat_target || c.carbs_training_day || c.carbs_rest_day)
   const showNutritionIntake = c.nutrition_enabled && !isFree && hasNutritionTargets
+
+  // 計畫分頁分段：只列有內容的段；只有一段時不畫切換列、全部照舊顯示
+  const showSelfManagedNutritionSetup = (isFree || isSelfManaged) && !c.calories_target && !!c.body_composition_enabled
+  const planSegs = ([
+    c.training_enabled ? { id: 'training', label: '訓練' } : null,
+    (c.nutrition_enabled || showSelfManagedNutritionSetup) ? { id: 'nutrition', label: '飲食' } : null,
+    c.supplement_enabled ? { id: 'supplement', label: '補品' } : null,
+  ].filter(Boolean)) as { id: 'training' | 'nutrition' | 'supplement'; label: string }[]
+  const planSegDefault: 'training' | 'nutrition' | 'supplement' | null =
+    (c.training_enabled && todayPlanType && todayPlanType !== 'rest') ? 'training'
+    : planSegs.some(s => s.id === 'nutrition') ? 'nutrition'
+    : planSegs[0]?.id ?? null
+  const planSeg = planSegChoice && planSegs.some(s => s.id === planSegChoice) ? planSegChoice : planSegDefault
+  // 只有一段（或沒有）時不切，全部顯示
+  const showPlanSeg = (seg: 'training' | 'nutrition' | 'supplement') => planSegs.length <= 1 || planSeg === seg
 
   // 新人模式：完全沒打卡資料 + 沒按過 escape hatch → 簡化首頁
   const useNewUserMode = isToday && shouldUseNewUserMode(clientData)
@@ -1626,8 +1644,29 @@ export default function ClientDashboard() {
           </SectionErrorBoundary>
         )}
 
+        {/* 計畫分頁分段切換：訓練｜飲食｜補品（練完要記訓練不必滑過整段飲食與補品） */}
+        {view === 'training' && planSegs.length > 1 && (
+          <div role="tablist" aria-label="計畫分類" className="flex bg-[#E9EDF1] rounded-xl p-[3px] mb-4">
+            {planSegs.map(s => {
+              const on = planSeg === s.id
+              return (
+                <button
+                  key={s.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={on}
+                  onClick={() => { setPlanSegChoice(s.id); window.scrollTo({ top: 0, behavior: 'smooth' }) }}
+                  className={`flex-1 h-9 rounded-[10px] text-sm font-semibold transition-colors ${on ? 'bg-white text-slate-900 shadow-[0_1px_2px_rgba(15,23,42,0.08)]' : 'text-slate-600'}`}
+                >
+                  {s.label}
+                </button>
+              )
+            })}
+          </div>
+        )}
+
         {/* 營養目標設定 — 免費/自主管理用戶還沒設定目標時顯示 */}
-        {view === 'training' && (isFree || isSelfManaged) && !c.calories_target && c.body_composition_enabled && (
+        {view === 'training' && showPlanSeg('nutrition') && showSelfManagedNutritionSetup && (
           <SelfManagedNutrition
             clientId={c.id}
             uniqueCode={c.unique_code}
@@ -1649,7 +1688,7 @@ export default function ClientDashboard() {
         )}
 
         {/* 備賽處方（今日飲食目標 / 分餐蛋白 / 血檢建議）— 計畫分頁，與 SeeTabSection 進度分頁的 GoalDrivenStatus 共用同一元件、只是渲染另一半 */}
-        {view === 'training' && isCompetition && c.nutrition_enabled && (
+        {view === 'training' && showPlanSeg('nutrition') && isCompetition && c.nutrition_enabled && (
           <SectionErrorBoundary name="goal-driven-plan">
             <GoalDrivenStatus
               section="plan"
@@ -1670,7 +1709,7 @@ export default function ClientDashboard() {
         )}
 
         {/* 目標設定（備賽）— 從進度分頁搬來：改目標是「計畫」的事，進度只看「在贏嗎」 */}
-        {view === 'training' && isCompetition && (
+        {view === 'training' && showPlanSeg(planSegs.some(s => s.id === 'nutrition') ? 'nutrition' : 'training') && isCompetition && (
           <div className="mb-3" data-section="goal-settings">
             <GoalSettings
               clientId={c.id}
@@ -1690,7 +1729,7 @@ export default function ClientDashboard() {
         )}
 
         {/* 飲食目標 + 飲食紀錄 */}
-        {view === 'training' && c.nutrition_enabled && (
+        {view === 'training' && showPlanSeg('nutrition') && c.nutrition_enabled && (
           <SectionErrorBoundary name="nutrition">
           <CollapsibleSection
             id={isCompetition ? 'section-nutrition' : 'section-nutrition-general'}
@@ -1710,7 +1749,7 @@ export default function ClientDashboard() {
                 </div>
                 {/* reason 是教練內部備註（引擎 bug、對話原話），只給教練模式看 */}
                 {isCoachMode && coachOverrideInfo.reason && (
-                  <span className="text-[11px] text-amber-500">{coachOverrideInfo.reason}</span>
+                  <span className="text-xs text-warn">{coachOverrideInfo.reason}</span>
                 )}
               </div>
             )}
@@ -1719,7 +1758,7 @@ export default function ClientDashboard() {
               nutritionEngineSuggestion.suggestedCalories != null || nutritionEngineSuggestion.suggestedProtein != null
             ) && (
               <div className="bg-primary-50 border border-primary-100 rounded-xl px-3 py-2 mb-2">
-                <p className="text-[11px] text-primary-500">
+                <p className="text-xs text-primary-600">
                   系統建議：{nutritionEngineSuggestion.suggestedCalories?.toLocaleString() ?? '—'} kcal / P {nutritionEngineSuggestion.suggestedProtein ?? '—'}g / C {nutritionEngineSuggestion.suggestedCarbs ?? '—'}g / F {nutritionEngineSuggestion.suggestedFat ?? '—'}g
                 </p>
               </div>
@@ -1756,7 +1795,7 @@ export default function ClientDashboard() {
                   <div className="flex-1">
                     <p className="text-xs text-gray-500 font-medium">教練建議今日 cardio</p>
                     <p className="text-2xl font-bold text-emerald-700">{(c as any).cardio_minutes_per_day} 分鐘</p>
-                    <p className="text-[11px] text-gray-400 mt-0.5">Zone 2（鼻呼吸還能講話）· 116-136 bpm</p>
+                    <p className="text-xs text-text-3 mt-0.5">Zone 2（鼻呼吸還能講話）· 116-136 bpm</p>
                   </div>
                 </div>
               </div>
@@ -1817,14 +1856,14 @@ export default function ClientDashboard() {
 
 
         {/* 補品策略（引擎依血檢/基因推導的「為什麼」，端給學員看）*/}
-        {view === 'training' && isToday && supplementSuggestions.length > 0 && (
+        {view === 'training' && showPlanSeg('supplement') && isToday && supplementSuggestions.length > 0 && (
           <SectionErrorBoundary name="supplement-strategy">
             <SupplementStrategyCard suggestions={supplementSuggestions} />
           </SectionErrorBoundary>
         )}
 
         {/* 補品打卡 */}
-        {view === 'training' && c.supplement_enabled && (
+        {view === 'training' && showPlanSeg('supplement') && c.supplement_enabled && (
           <SectionErrorBoundary name="supplements">
           <CollapsibleSection
             id="section-supplements"
@@ -1881,20 +1920,20 @@ export default function ClientDashboard() {
         )}
 
         {/* 今日訓練計畫（教練指導用戶 + 有訓練計畫） */}
-        {view === 'training' && c.training_enabled && c.training_plan && c.subscription_tier === 'coached' && (
+        {view === 'training' && showPlanSeg('training') && c.training_enabled && c.training_plan && c.subscription_tier === 'coached' && (
           <SectionErrorBoundary name="today-workout">
           <TodayWorkout trainingPlan={c.training_plan} todayTrainingType={todayTraining?.training_type} onOverrideTypeChange={setSwitchedTrainingType} onSelectedDayChange={setSelectedPlanDow} />
           </SectionErrorBoundary>
         )}
-        {view === 'training' && c.training_enabled && !c.training_plan && c.subscription_tier === 'coached' && (
+        {view === 'training' && showPlanSeg('training') && c.training_enabled && !c.training_plan && c.subscription_tier === 'coached' && (
           <div className="bg-white border border-slate-200 rounded-2xl p-5 mb-3 text-center">
             <p className="text-sm text-slate-700">📋 教練將為你製作個人化訓練計畫</p>
-            <p className="text-[11px] text-slate-400 mt-1">設定完成後會顯示在這裡</p>
+            <p className="text-xs text-text-3 mt-1">設定完成後會顯示在這裡</p>
           </div>
         )}
 
         {/* 訓練紀錄 */}
-        {view === 'training' && c.training_enabled && (
+        {view === 'training' && showPlanSeg('training') && c.training_enabled && (
           <SectionErrorBoundary name="training">
           <CollapsibleSection
             id="section-training"
@@ -2474,7 +2513,7 @@ export default function ClientDashboard() {
         )}
 
         {/* 訓練進步追蹤（有逐組紀錄才顯示）*/}
-        {view === 'training' && isToday && c.training_enabled && (
+        {view === 'training' && showPlanSeg('training') && isToday && c.training_enabled && (
           <div className="mt-4"><TrainingProgressCardLazy clientCode={c.unique_code} /></div>
         )}
 

@@ -118,18 +118,18 @@ export default function TodayWorkout({ trainingPlan, todayTrainingType, onOverri
                 : '今天是休息日'}
             </h3>
             {isActualRest && (
-              <p className="text-[11px] text-gray-400 mt-0.5">原定：{scheduledLabel}</p>
+              <p className="text-xs text-text-3 mt-0.5">原定：{scheduledLabel}</p>
             )}
             {!isActualRest && isSwitched && (
-              <p className="text-[11px] text-primary-600 mt-0.5">
+              <p className="text-xs text-primary-600 mt-0.5">
                 目前顯示 {dayLabelOf(todayPlan)}（今天原定：{scheduledLabel}）
               </p>
             )}
             {trainingPlan.name && (
-              <p className="text-[11px] text-gray-400 mt-0.5">{trainingPlan.name}</p>
+              <p className="text-xs text-text-3 mt-0.5">{trainingPlan.name}</p>
             )}
             {cycle && !cycle.ended && (
-              <p className="text-[11px] text-gray-400 mt-0.5">
+              <p className="text-xs text-text-3 mt-0.5">
                 第 {cycle.week} 週 / 共 {cycle.totalWeeks} 週
                 {cycle.blockLabel && <> · {cycle.blockLabel}</>}
                 {cycle.isDeloadWeek && (
@@ -140,14 +140,14 @@ export default function TodayWorkout({ trainingPlan, todayTrainingType, onOverri
               </p>
             )}
             {cycle?.ended && (
-              <p className="text-[11px] text-gray-400 mt-0.5">
+              <p className="text-xs text-text-3 mt-0.5">
                 週期已結束（共 {cycle.totalWeeks} 週），等教練排下一塊
                 {cycle.blockLabel && <> · {cycle.blockLabel}</>}
               </p>
             )}
           </div>
         </div>
-        <span className="text-xs text-gray-400">{DAY_LABELS[todayDow]}</span>
+        <span className="text-xs text-text-3">{DAY_LABELS[todayDow]}</span>
       </div>
 
       {/* 分化切換：今天不照課表練？點一下就跳對應動作 */}
@@ -161,7 +161,7 @@ export default function TodayWorkout({ trainingPlan, todayTrainingType, onOverri
                 <button
                   key={d.dayOfWeek}
                   onClick={() => setOverrideDow(d.dayOfWeek)}
-                  className={`px-2.5 py-1 rounded-full text-[11px] font-medium transition-colors ${
+                  className={`px-2.5 py-1 rounded-full text-xs font-medium transition-colors ${
                     active
                       ? 'bg-primary-600 text-white'
                       : 'bg-slate-100 text-gray-600 hover:bg-slate-200'
@@ -178,7 +178,7 @@ export default function TodayWorkout({ trainingPlan, todayTrainingType, onOverri
           {overrideDow != null && overrideDow !== defaultDow && (
             <button
               onClick={() => setOverrideDow(null)}
-              className="mt-1.5 text-[11px] text-gray-400 hover:text-gray-600 transition-colors"
+              className="mt-1.5 text-xs text-text-3 hover:text-gray-600 transition-colors"
             >
               回預設（{defaultLabel}）
             </button>
@@ -188,7 +188,7 @@ export default function TodayWorkout({ trainingPlan, todayTrainingType, onOverri
 
       {/* 減量週說明（中性小字，不搶版面） */}
       {showPlan && cycle?.isDeloadWeek && (
-        <p className="text-[11px] text-gray-500 mb-2">
+        <p className="text-xs text-gray-500 mb-2">
           本週是課表排定的減量週：主項已自動換算（RPE 上限 6、組數 −2），附屬動作照舊。
         </p>
       )}
@@ -224,14 +224,11 @@ export default function TodayWorkout({ trainingPlan, todayTrainingType, onOverri
                   </td>
                   <td className={`px-2 text-center align-top ${hasNote ? 'pt-2 pb-1' : 'py-2'}`}>
                     {ex.originalRpe && (
-                      <span className="line-through text-gray-300 text-[11px] mr-1 tabular-nums">{ex.originalRpe}</span>
+                      <span className="line-through text-gray-300 text-xs mr-1 tabular-nums">{ex.originalRpe}</span>
                     )}
                     {ex.rpe ? (
-                      <span className={`inline-block px-1.5 py-0.5 rounded text-[11px] font-medium tabular-nums ${
-                        Number(ex.rpe) >= 9 ? 'bg-rose-100 text-rose-700' :
-                        Number(ex.rpe) >= 7 ? 'bg-amber-100 text-amber-700' :
-                        'bg-emerald-100 text-emerald-700'
-                      }`}>
+                      // RPE 是處方不是狀態 → 中性文字，不上紅黃綠（DESIGN.md）
+                      <span className="text-xs font-medium tabular-nums text-slate-700">
                         {ex.rpe}
                       </span>
                     ) : (
@@ -261,7 +258,7 @@ export default function TodayWorkout({ trainingPlan, todayTrainingType, onOverri
 
       {/* 提示 */}
       {showPlan && (
-        <p className="text-[11px] text-gray-400 mt-2 text-center">
+        <p className="text-xs text-text-3 mt-2 text-center">
           這是教練安排的參考課表。今天做別的分化，點上方切換即可。
           {'\n'}想長期改課表？在 LINE 跟教練說一聲
         </p>
@@ -291,7 +288,7 @@ export default function TodayWorkout({ trainingPlan, todayTrainingType, onOverri
                     isToday ? 'bg-slate-100 ring-1 ring-primary-200' : 'bg-slate-50'
                   }`}
                 >
-                  <span className="text-gray-400">
+                  <span className="text-text-3">
                     {DAY_LABELS[dow]} — 休息日
                     {isToday && <span className="ml-1 text-primary-600 font-medium">(今天)</span>}
                   </span>
@@ -314,9 +311,9 @@ export default function TodayWorkout({ trainingPlan, todayTrainingType, onOverri
                 </p>
                 <div className="space-y-0.5">
                   {day.exercises.map((ex, i) => (
-                    <div key={i} className="flex items-center gap-2 text-[11px] text-gray-600">
+                    <div key={i} className="flex items-center gap-2 text-xs text-gray-600">
                       <span className="font-medium text-gray-700 min-w-0 flex-1 break-words">{ex.name}</span>
-                      <span className="text-gray-400 shrink-0">
+                      <span className="text-text-3 shrink-0">
                         {ex.sets && ex.reps ? `${ex.sets}x${ex.reps}` : ''}
                         {ex.rpe ? ` @${ex.rpe}` : ''}
                       </span>

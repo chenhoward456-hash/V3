@@ -264,7 +264,7 @@ export default function NutritionLog({ todayNutrition, nutritionLogs, clientId, 
           {!hasRecorded && lastNutrition && (
             <button
               onClick={copyLastNutrition}
-              className="text-[11px] font-medium text-primary-600 bg-primary-50 px-2 py-1 rounded-full hover:bg-primary-100 transition-colors"
+              className="text-xs font-medium text-primary-600 bg-primary-50 px-2 py-1 rounded-full hover:bg-primary-100 transition-colors"
             >
               跟昨天一樣
             </button>
@@ -320,7 +320,7 @@ export default function NutritionLog({ todayNutrition, nutritionLogs, clientId, 
           {/* 非合規原因選擇 */}
           {compliant === false && (
             <div className="mt-3">
-              <p className="text-xs text-gray-400 mb-2">原因（選填）</p>
+              <p className="text-xs text-text-3 mb-2">原因（選填）</p>
               <div className="flex flex-wrap gap-2">
                 {NONCOMPLIANT_REASONS.map((reason) => (
                   <button
@@ -338,7 +338,7 @@ export default function NutritionLog({ todayNutrition, nutritionLogs, clientId, 
               </div>
 
               {/* 粗估攝取量 */}
-              <p className="text-xs text-gray-400 mt-3 mb-2">大概吃了多少？</p>
+              <p className="text-xs text-text-3 mt-3 mb-2">大概吃了多少？</p>
               <div className="grid grid-cols-2 gap-2">
                 {ROUGH_ESTIMATES.map((est) => (
                   <button
@@ -368,7 +368,7 @@ export default function NutritionLog({ todayNutrition, nutritionLogs, clientId, 
                   </button>
                 ))}
               </div>
-              <p className="text-[11px] text-gray-400 mt-1">選了會自動估算巨量營養素，不用手填</p>
+              <p className="text-xs text-text-3 mt-1">選了會自動估算巨量營養素，不用手填</p>
             </div>
           )}
         </div>
@@ -394,21 +394,21 @@ export default function NutritionLog({ todayNutrition, nutritionLogs, clientId, 
                   <div className="flex items-center gap-1.5">
                     <button
                       onClick={() => setManualDayType(effectiveIsTraining ? 'rest' : 'training')}
-                      className={`px-2 py-0.5 rounded-full text-[11px] font-bold transition-colors ${effectiveIsTraining ? 'bg-primary-50 text-primary-700' : 'bg-slate-100 text-slate-600'}`}
+                      className={`px-2 py-0.5 rounded-full text-xs font-bold transition-colors ${effectiveIsTraining ? 'bg-primary-50 text-primary-700' : 'bg-slate-100 text-slate-600'}`}
                     >
                       {effectiveIsTraining ? '訓練日' : '休息日'} {manualDayType ? '(手動)' : '(自動)'} ▾
                     </button>
                     {manualDayType && (
                       <button
                         onClick={() => setManualDayType(null)}
-                        className="px-1.5 py-0.5 rounded-full text-[11px] text-gray-400 hover:text-gray-600 hover:bg-gray-100 transition-colors"
+                        className="px-1.5 py-0.5 rounded-full text-xs text-text-3 hover:text-gray-600 hover:bg-gray-100 transition-colors"
                         title="重置為自動偵測"
                       >
                         ↺
                       </button>
                     )}
                     {!manualDayType && isTrainingDay && (
-                      <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[11px] text-primary-700 bg-primary-50 animate-pulse">
+                      <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-xs text-primary-700 bg-primary-50 animate-pulse">
                         從訓練紀錄偵測
                       </span>
                     )}
@@ -418,7 +418,7 @@ export default function NutritionLog({ todayNutrition, nutritionLogs, clientId, 
               <div className={`grid ${simpleMode ? 'grid-cols-1' : 'grid-cols-2 sm:grid-cols-3'} gap-3`}>
                 {caloriesTarget && (
                   <div className="text-center">
-                    <p className="text-[11px] text-gray-500 mb-1">熱量</p>
+                    <p className="text-xs text-gray-500 mb-1">熱量</p>
                     <p className={`text-lg font-bold tabular-nums ${computedCalories && computedCalories >= caloriesTarget * 0.9 && computedCalories <= caloriesTarget * 1.1 ? 'text-emerald-600' : computedCalories ? 'text-amber-700' : 'text-gray-300'}`}>
                       {computedCalories ?? '--'}
                     </p>
@@ -428,12 +428,12 @@ export default function NutritionLog({ todayNutrition, nutritionLogs, clientId, 
                         style={{ width: `${Math.min(100, computedCalories ? (computedCalories / caloriesTarget) * 100 : 0)}%` }}
                       />
                     </div>
-                    <p className="text-[11px] text-gray-400 mt-0.5">/ {caloriesTarget}</p>
+                    <p className="text-xs text-text-3 mt-0.5">/ {caloriesTarget}</p>
                   </div>
                 )}
                 {!simpleMode && effectiveCarbsTarget && (
                   <div className="text-center">
-                    <p className="text-[11px] text-gray-500 mb-1">碳水</p>
+                    <p className="text-xs text-gray-500 mb-1">碳水</p>
                     <p className={`text-lg font-bold tabular-nums ${carbsInput && Number(carbsInput) >= effectiveCarbsTarget * 0.9 && Number(carbsInput) <= effectiveCarbsTarget * 1.1 ? 'text-emerald-600' : Number(carbsInput) ? 'text-amber-700' : 'text-gray-300'}`}>
                       {carbsInput ? `${Number(carbsInput)}g` : '--'}
                     </p>
@@ -443,12 +443,12 @@ export default function NutritionLog({ todayNutrition, nutritionLogs, clientId, 
                         style={{ width: `${Math.min(100, carbsInput ? (Number(carbsInput) / effectiveCarbsTarget) * 100 : 0)}%` }}
                       />
                     </div>
-                    <p className="text-[11px] text-gray-400 mt-0.5">/ {effectiveCarbsTarget}g</p>
+                    <p className="text-xs text-text-3 mt-0.5">/ {effectiveCarbsTarget}g</p>
                   </div>
                 )}
                 {!simpleMode && fatTarget && (
                   <div className="text-center">
-                    <p className="text-[11px] text-gray-500 mb-1">脂肪</p>
+                    <p className="text-xs text-gray-500 mb-1">脂肪</p>
                     <p className={`text-lg font-bold tabular-nums ${fatInput && Number(fatInput) >= fatTarget * 0.9 && Number(fatInput) <= fatTarget * 1.1 ? 'text-emerald-600' : Number(fatInput) ? 'text-amber-700' : 'text-gray-300'}`}>
                       {fatInput ? `${Number(fatInput)}g` : '--'}
                     </p>
@@ -458,7 +458,7 @@ export default function NutritionLog({ todayNutrition, nutritionLogs, clientId, 
                         style={{ width: `${Math.min(100, fatInput ? (Number(fatInput) / fatTarget) * 100 : 0)}%` }}
                       />
                     </div>
-                    <p className="text-[11px] text-gray-400 mt-0.5">/ {fatTarget}g</p>
+                    <p className="text-xs text-text-3 mt-0.5">/ {fatTarget}g</p>
                   </div>
                 )}
               </div>
@@ -501,14 +501,14 @@ export default function NutritionLog({ todayNutrition, nutritionLogs, clientId, 
                   <div className="flex items-center gap-1.5">
                     <button
                       onClick={() => setManualDayType(effectiveIsTraining ? 'rest' : 'training')}
-                      className={`px-2 py-0.5 rounded-full text-[11px] font-bold transition-colors ${effectiveIsTraining ? 'bg-primary-50 text-primary-700' : 'bg-slate-100 text-slate-600'}`}
+                      className={`px-2 py-0.5 rounded-full text-xs font-bold transition-colors ${effectiveIsTraining ? 'bg-primary-50 text-primary-700' : 'bg-slate-100 text-slate-600'}`}
                     >
                       {effectiveIsTraining ? '訓練日' : '休息日'} {manualDayType ? '(手動)' : '(自動)'} ▾
                     </button>
                     {manualDayType && (
                       <button
                         onClick={() => setManualDayType(null)}
-                        className="px-1.5 py-0.5 rounded-full text-[11px] text-gray-400 hover:text-gray-600 hover:bg-gray-100 transition-colors"
+                        className="px-1.5 py-0.5 rounded-full text-xs text-text-3 hover:text-gray-600 hover:bg-gray-100 transition-colors"
                         title="重置為自動偵測"
                       >
                         ↺
@@ -540,7 +540,7 @@ export default function NutritionLog({ todayNutrition, nutritionLogs, clientId, 
                       ? 'text-emerald-600'
                       : computedCalories ? 'text-amber-700' : 'text-gray-300'
                   }`}>
-                    {computedCalories ?? '--'} <span className="text-xs font-normal text-gray-400">kcal</span>
+                    {computedCalories ?? '--'} <span className="text-xs font-normal text-text-3">kcal</span>
                   </span>
                 </div>
                 {effectiveCalorieTarget && computedCalories && (
@@ -556,7 +556,7 @@ export default function NutritionLog({ todayNutrition, nutritionLogs, clientId, 
                     </span>
                   </div>
                 )}
-                <p className="text-[11px] text-gray-400 mt-1">= 蛋白質×4 + 碳水×4 + 脂肪×9{effectiveCalorieTarget ? ` ｜ 目標 ${effectiveCalorieTarget} kcal${carbsCyclingEnabled ? `（${effectiveIsTraining ? '訓練日' : '休息日'}）` : ''}` : ''}</p>
+                <p className="text-xs text-text-3 mt-1">= 蛋白質×4 + 碳水×4 + 脂肪×9{effectiveCalorieTarget ? ` ｜ 目標 ${effectiveCalorieTarget} kcal${carbsCyclingEnabled ? `（${effectiveIsTraining ? '訓練日' : '休息日'}）` : ''}` : ''}</p>
               </div>
             </div>
           )}
@@ -565,7 +565,7 @@ export default function NutritionLog({ todayNutrition, nutritionLogs, clientId, 
           {simpleMode && !showAdvanced && (effectiveCarbsTarget || fatTarget) && (
             <button
               onClick={() => setShowAdvanced(true)}
-              className="w-full text-center text-xs text-gray-400 hover:text-gray-600 py-2 transition-colors"
+              className="w-full text-center text-xs text-text-3 hover:text-gray-600 py-2 transition-colors"
             >
               展開碳水/脂肪詳細記錄 ▾
             </button>
@@ -592,7 +592,7 @@ export default function NutritionLog({ todayNutrition, nutritionLogs, clientId, 
         <div className="mb-4">
           {!showNote && !note ? (
             <button onClick={() => setShowNote(true)} className="text-sm text-primary-600 hover:text-primary-800 transition-colors">
-              + 新增備註 <span className="text-gray-400 text-xs">（選填）</span>
+              + 新增備註 <span className="text-text-3 text-xs">（選填）</span>
             </button>
           ) : (
             <div>
@@ -613,7 +613,7 @@ export default function NutritionLog({ todayNutrition, nutritionLogs, clientId, 
         <div className="bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 mb-3 flex items-start gap-2">
           <div>
             <p className="text-xs text-slate-900 font-medium">填入今天的營養素數據，系統能更準確追蹤你的進度</p>
-            <p className="text-[11px] text-slate-500 mt-0.5">只需輸入蛋白質和碳水，熱量會自動計算</p>
+            <p className="text-xs text-slate-500 mt-0.5">只需輸入蛋白質和碳水，熱量會自動計算</p>
           </div>
         </div>
       )}
@@ -657,7 +657,7 @@ export default function NutritionLog({ todayNutrition, nutritionLogs, clientId, 
         <div className="grid grid-cols-7 gap-2">
           {weekDays.map((day) => (
             <div key={day.date} className="text-center">
-              <p className={`text-xs mb-1 ${day.isToday ? 'font-bold text-primary-600' : 'text-gray-400'}`}>{day.label}</p>
+              <p className={`text-xs mb-1 ${day.isToday ? 'font-bold text-primary-600' : 'text-text-3'}`}>{day.label}</p>
               <div className={`w-8 h-8 mx-auto flex items-center justify-center rounded-lg text-lg ${
                 day.isToday ? 'ring-2 ring-primary-400' : ''
               } ${
@@ -683,7 +683,7 @@ export default function NutritionLog({ todayNutrition, nutritionLogs, clientId, 
             <div>
               <div className="flex items-center justify-between mb-2">
                 <p className="text-sm font-medium text-gray-700">近 7 天蛋白質</p>
-                <p className="text-xs text-gray-400">目標 {proteinTarget}g</p>
+                <p className="text-xs text-text-3">目標 {proteinTarget}g</p>
               </div>
               <div className="flex items-end gap-1 h-20">
                 {nutrientTrend.days.map((d, i) => {
@@ -694,7 +694,7 @@ export default function NutritionLog({ todayNutrition, nutritionLogs, clientId, 
                       <div className="w-full flex flex-col justify-end h-16">
                         {d.protein != null ? (
                           <>
-                            <span className="text-[11px] text-gray-500 font-medium text-center w-full block tabular-nums">{d.protein}</span>
+                            <span className="text-xs text-gray-500 font-medium text-center w-full block tabular-nums">{d.protein}</span>
                             <div
                               className={`w-full rounded-t transition-all ${reached ? 'bg-emerald-400' : 'bg-primary-300'}`}
                               style={{ height: `${Math.max(8, pct)}%` }}
@@ -706,7 +706,7 @@ export default function NutritionLog({ todayNutrition, nutritionLogs, clientId, 
                           </div>
                         )}
                       </div>
-                      <span className="text-[11px] text-gray-400">{d.label.split('/')[1]}</span>
+                      <span className="text-xs text-text-3">{d.label.split('/')[1]}</span>
                     </div>
                   )
                 })}
@@ -717,7 +717,7 @@ export default function NutritionLog({ todayNutrition, nutritionLogs, clientId, 
             <div>
               <div className="flex items-center justify-between mb-2">
                 <p className="text-sm font-medium text-gray-700">近 7 天飲水量</p>
-                <p className="text-xs text-gray-400">目標 {waterTarget}ml</p>
+                <p className="text-xs text-text-3">目標 {waterTarget}ml</p>
               </div>
               <div className="flex items-end gap-1 h-16">
                 {nutrientTrend.days.map((d, i) => {
@@ -738,7 +738,7 @@ export default function NutritionLog({ todayNutrition, nutritionLogs, clientId, 
                           </div>
                         )}
                       </div>
-                      <span className="text-[11px] text-gray-400">{d.label.split('/')[1]}</span>
+                      <span className="text-xs text-text-3">{d.label.split('/')[1]}</span>
                     </div>
                   )
                 })}
@@ -765,7 +765,7 @@ export default function NutritionLog({ todayNutrition, nutritionLogs, clientId, 
               </span>
             </div>
           </div>
-          <p className="text-xs text-gray-400 mt-1 tabular-nums">{monthStats.compliant}/{monthStats.total} 天合規</p>
+          <p className="text-xs text-text-3 mt-1 tabular-nums">{monthStats.compliant}/{monthStats.total} 天合規</p>
         </div>
       )}
     </div>

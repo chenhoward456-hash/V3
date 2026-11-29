@@ -42,7 +42,7 @@ export default function SupplementStrategyCard({ suggestions }: { suggestions: S
             </span>
           )}
         </span>
-        <span className={`text-gray-400 text-sm transition-transform ${open ? 'rotate-180' : ''}`}>▾</span>
+        <span className={`text-text-3text-sm transition-transform ${open ? 'rotate-180' : ''}`}>▾</span>
       </button>
 
       {!open ? null : (
@@ -54,22 +54,22 @@ export default function SupplementStrategyCard({ suggestions }: { suggestions: S
           <div key={`${s.name}-${i}`} className="border border-slate-200 rounded-xl p-3">
             <div className="flex items-start justify-between gap-2">
               <div className="font-medium text-gray-900 text-sm">{degradeToSafe(s.name).text}</div>
-              <span className={`shrink-0 text-[11px] px-2 py-0.5 rounded-full font-medium ${PRIORITY[s.priority].cls}`}>
+              <span className={`shrink-0 text-xs px-2 py-0.5 rounded-full font-medium ${PRIORITY[s.priority].cls}`}>
                 {PRIORITY[s.priority].label}
               </span>
             </div>
             <div className="text-xs text-gray-600 mt-1">
               {s.dosage}
-              {s.timing ? <span className="text-gray-400"> · {s.timing}</span> : null}
+              {s.timing ? <span className="text-text-3"> · {s.timing}</span> : null}
             </div>
             {s.reason && <p className="text-xs text-gray-700 mt-1.5 leading-relaxed">{degradeToSafe(s.reason).text}</p>}
             {s.evidence && (
-              <p className="text-[11px] text-gray-400 mt-1 leading-relaxed">{s.evidence}</p>
+              <p className="text-xs text-text-3 mt-1 leading-relaxed">{s.evidence}</p>
             )}
             {s.triggerTests && s.triggerTests.length > 0 && (
               <div className="flex flex-wrap gap-1 mt-2">
                 {s.triggerTests.map((t) => (
-                  <span key={t} className="text-[11px] bg-slate-50 border border-slate-200 text-slate-500 px-1.5 py-0.5 rounded">
+                  <span key={t} className="text-xs bg-slate-50 border border-slate-200 text-slate-500 px-1.5 py-0.5 rounded">
                     依據：{t}
                   </span>
                 ))}

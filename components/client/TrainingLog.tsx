@@ -575,7 +575,7 @@ export default function TrainingLog({ todayTraining, trainingLogs, wellness, cli
   }
 
   const scoreBar = (value: number | null, max: number = 5) => {
-    if (value == null) return <span className="text-gray-400 text-xs">--</span>
+    if (value == null) return <span className="text-text-3 text-xs">--</span>
     const pct = (value / max) * 100
     const color = value >= 4 ? 'bg-emerald-500' : value >= 3 ? 'bg-amber-400' : 'bg-rose-500'
     return (
@@ -604,13 +604,13 @@ export default function TrainingLog({ todayTraining, trainingLogs, wellness, cli
                   <span className={`inline-block w-2 h-2 rounded-full ${dot}`} />
                   {label}
                 </span>
-                <span className="text-xs text-gray-400">恢復分數 {readiness.recoveryScore}/100</span>
+                <span className="text-xs text-text-3">恢復分數 {readiness.recoveryScore}/100</span>
               </div>
               <p className="text-xs text-gray-500 leading-relaxed">{readiness.suggestion}</p>
               {readiness.reasons.length > 0 && (
                 <div className="mt-2 flex flex-wrap gap-1">
                   {readiness.reasons.map((r, i) => (
-                    <span key={i} className="text-[11px] text-gray-500 bg-gray-50 border border-gray-100 rounded px-1.5 py-0.5">{r}</span>
+                    <span key={i} className="text-xs text-gray-500 bg-gray-50 border border-gray-100 rounded px-1.5 py-0.5">{r}</span>
                   ))}
                 </div>
               )}
@@ -644,14 +644,14 @@ export default function TrainingLog({ todayTraining, trainingLogs, wellness, cli
 
               {/* 建議組數 */}
               <div className="flex flex-wrap gap-1 mb-2">
-                <span className="text-[11px] text-gray-600 bg-gray-50 border border-gray-100 rounded px-1.5 py-0.5">建議 {mode.suggestedSets}</span>
+                <span className="text-xs text-gray-600 bg-gray-50 border border-gray-100 rounded px-1.5 py-0.5">建議 {mode.suggestedSets}</span>
                 {mode.focusAreas.map((area, i) => (
-                  <span key={i} className="text-[11px] text-gray-600 bg-gray-50 border border-gray-100 rounded px-1.5 py-0.5">{area}</span>
+                  <span key={i} className="text-xs text-gray-600 bg-gray-50 border border-gray-100 rounded px-1.5 py-0.5">{area}</span>
                 ))}
               </div>
 
               {tier === 'self_managed' && (
-                <p className="text-[11px] text-primary-500 mb-2">
+                <p className="text-xs text-primary-500 mb-2">
                   <a href="/upgrade?from=self_managed&feature=personalized_sets" className="hover:underline">升級教練指導，獲得根據你的經驗、恢復和基因計算的個人化建議 →</a>
                 </p>
               )}
@@ -813,7 +813,7 @@ export default function TrainingLog({ todayTraining, trainingLogs, wellness, cli
 
         {(!simpleMode || showTrainingAdvanced) && !isRest && (
           <div>
-            <p className="text-sm font-medium text-gray-700 mb-2">RPE（自覺強度 1-10）{isCardio && <span className="text-gray-400 font-normal">（選填）</span>}</p>
+            <p className="text-sm font-medium text-gray-700 mb-2">RPE（自覺強度 1-10）{isCardio && <span className="text-text-3 font-normal">（選填）</span>}</p>
             <div className="space-y-2">
               <div className="flex gap-2">
                 {[1, 2, 3, 4, 5].map(score => (
@@ -880,10 +880,10 @@ export default function TrainingLog({ todayTraining, trainingLogs, wellness, cli
             </div>
             {compoundHistory.length > 0 && (
               <div className="mt-2 pt-2 border-t border-gray-100">
-                <p className="text-[11px] text-gray-400 mb-1">最近紀錄</p>
+                <p className="text-xs text-text-3 mb-1">最近紀錄</p>
                 <div className="flex flex-wrap gap-x-3 gap-y-0.5">
                   {compoundHistory.map((h: any, i: number) => (
-                    <span key={i} className="text-[11px] text-gray-600">
+                    <span key={i} className="text-xs text-gray-600">
                       {h.date.slice(5)} <span className="font-medium">{h.compound_weight}kg×{h.compound_reps}</span>
                     </span>
                   ))}
@@ -907,7 +907,7 @@ export default function TrainingLog({ todayTraining, trainingLogs, wellness, cli
               <div className="bg-gray-50 border border-gray-200 rounded-xl p-3 space-y-2">
                 <div className="flex items-center justify-between mb-1">
                   <p className="text-sm font-semibold text-gray-700">動作明細</p>
-                  <button onClick={() => setShowDetailedSets(false)} className="text-xs text-gray-400 hover:text-gray-600">收起</button>
+                  <button onClick={() => setShowDetailedSets(false)} className="text-xs text-text-3 hover:text-gray-600">收起</button>
                 </div>
 
                 {/* 上次紀錄提示 */}
@@ -919,7 +919,7 @@ export default function TrainingLog({ todayTraining, trainingLogs, wellness, cli
                         const sets = lastTypeSets.filter(s => s.exercise_name === name)
                         const first = sets[0]
                         return (
-                          <p key={name} className="text-[11px] text-primary-600">
+                          <p key={name} className="text-xs text-primary-600">
                             {name}: {first.weight}kg x {first.reps} x {first.num_sets || 1}組
                           </p>
                         )
@@ -950,17 +950,17 @@ export default function TrainingLog({ todayTraining, trainingLogs, wellness, cli
                           className="flex-1 px-2 py-1.5 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-1 focus:ring-primary-400"
                           placeholder="動作名稱"
                         />
-                        <span className="text-xs text-gray-400 whitespace-nowrap">#{set.set_number}</span>
-                        <button onClick={() => duplicateSet(i)} className="p-1 text-gray-400 hover:text-primary-500" title="複製這組" aria-label="複製這組">
+                        <span className="text-xs text-text-3 whitespace-nowrap">#{set.set_number}</span>
+                        <button onClick={() => duplicateSet(i)} className="p-1 text-text-3 hover:text-primary-500" title="複製這組" aria-label="複製這組">
                           <Copy className="w-3.5 h-3.5" />
                         </button>
-                        <button onClick={() => removeSet(i)} className="p-1 text-gray-400 hover:text-rose-500" title="刪除" aria-label="刪除這組">
+                        <button onClick={() => removeSet(i)} className="p-1 text-text-3 hover:text-rose-500" title="刪除" aria-label="刪除這組">
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
                       </div>
                       <div className="grid grid-cols-3 gap-2">
                         <div>
-                          <label className="text-[11px] text-gray-400 block">重量(kg)</label>
+                          <label className="text-xs text-text-3 block">重量(kg)</label>
                           <input
                             type="number"
                             inputMode="decimal"
@@ -972,7 +972,7 @@ export default function TrainingLog({ todayTraining, trainingLogs, wellness, cli
                           />
                         </div>
                         <div>
-                          <label className="text-[11px] text-gray-400 block">次數</label>
+                          <label className="text-xs text-text-3 block">次數</label>
                           <input
                             type="number"
                             inputMode="numeric"
@@ -983,7 +983,7 @@ export default function TrainingLog({ todayTraining, trainingLogs, wellness, cli
                           />
                         </div>
                         <div>
-                          <label className="text-[11px] text-gray-400 block">組數</label>
+                          <label className="text-xs text-text-3 block">組數</label>
                           <input
                             type="number"
                             inputMode="numeric"
@@ -1007,7 +1007,7 @@ export default function TrainingLog({ todayTraining, trainingLogs, wellness, cli
                         </div>
                       </div>
                       {prevSame && (
-                        <p className="text-[11px] text-gray-400">上次：{prevSame.weight}kg x {prevSame.reps} x {prevSame.num_sets || 1}組</p>
+                        <p className="text-xs text-text-3">上次：{prevSame.weight}kg x {prevSame.reps} x {prevSame.num_sets || 1}組</p>
                       )}
                     </div>
                   )
@@ -1048,7 +1048,7 @@ export default function TrainingLog({ todayTraining, trainingLogs, wellness, cli
         {simpleMode && !showTrainingAdvanced && !isRest && (
           <button
             onClick={() => setShowTrainingAdvanced(true)}
-            className="w-full text-center text-xs text-gray-400 hover:text-gray-600 py-2 transition-colors"
+            className="w-full text-center text-xs text-text-3 hover:text-gray-600 py-2 transition-colors"
           >
             展開時長/組數/RPE ▾
           </button>
@@ -1078,7 +1078,7 @@ export default function TrainingLog({ todayTraining, trainingLogs, wellness, cli
                     ? log.training_type === 'rest'
                       ? 'bg-gray-100 text-gray-500'
                       : 'bg-primary-50 text-primary-700'
-                    : 'bg-gray-50 text-gray-400'
+                    : 'bg-gray-50 text-text-3'
                 }`}
               >
                 <div className="font-medium">{label}</div>
@@ -1146,14 +1146,14 @@ export default function TrainingLog({ todayTraining, trainingLogs, wellness, cli
                   .filter(t => t.avgNextEnergy != null)
                   .map(t => (
                     <div key={t.type} className="flex items-center gap-2">
-                      <span className="text-[11px] text-gray-500 w-12 text-right truncate">{t.label}</span>
+                      <span className="text-xs text-gray-500 w-12 text-right truncate">{t.label}</span>
                       <div className="flex-1 bg-gray-200 rounded-full h-2">
                         <div
                           className={`h-2 rounded-full transition-all ${(t.avgNextEnergy ?? 0) >= 4 ? 'bg-emerald-500' : (t.avgNextEnergy ?? 0) >= 3 ? 'bg-amber-400' : 'bg-rose-500'}`}
                           style={{ width: `${((t.avgNextEnergy ?? 0) / 5) * 100}%` }}
                         />
                       </div>
-                      <span className="text-[11px] text-gray-600 w-6">{t.avgNextEnergy?.toFixed(1)}</span>
+                      <span className="text-xs text-gray-600 w-6">{t.avgNextEnergy?.toFixed(1)}</span>
                     </div>
                   ))}
               </div>
@@ -1169,7 +1169,7 @@ export default function TrainingLog({ todayTraining, trainingLogs, wellness, cli
               className="w-full flex items-center justify-between text-sm font-medium text-gray-700"
             >
               <span>訓練洞察</span>
-              <span className="text-gray-400 text-xs">{showInsights ? '收起' : '展開'}</span>
+              <span className="text-text-3 text-xs">{showInsights ? '收起' : '展開'}</span>
             </button>
 
             {showInsights && (
@@ -1204,15 +1204,15 @@ export default function TrainingLog({ todayTraining, trainingLogs, wellness, cli
                         </div>
                         <div className="grid grid-cols-3 gap-2">
                           <div>
-                            <span className="text-[11px] text-gray-400">隔天睡眠</span>
+                            <span className="text-xs text-text-3">隔天睡眠</span>
                             {scoreBar(t.avgNextSleep)}
                           </div>
                           <div>
-                            <span className="text-[11px] text-gray-400">隔天精力</span>
+                            <span className="text-xs text-text-3">隔天精力</span>
                             {scoreBar(t.avgNextEnergy)}
                           </div>
                           <div>
-                            <span className="text-[11px] text-gray-400">隔天心情</span>
+                            <span className="text-xs text-text-3">隔天心情</span>
                             {scoreBar(t.avgNextMood)}
                           </div>
                         </div>

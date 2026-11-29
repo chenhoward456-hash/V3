@@ -87,7 +87,7 @@ export default function CollapsibleSection({
           )}
           <ChevronDown
             size={16}
-            className={`text-gray-400 transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`}
+            className={`text-text-3transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`}
           />
         </button>
       )}

@@ -155,7 +155,7 @@ export default function DailyCheckIn({
             )}
             </div>
           ) : (
-            <div className="flex items-center justify-center h-24 text-gray-400 text-sm">
+            <div className="flex items-center justify-center h-24 text-text-3 text-sm">
               持續打卡後會顯示趨勢
             </div>
           )}
@@ -206,7 +206,7 @@ export default function DailyCheckIn({
         </div>
       ) : (
         <div className="text-center py-4">
-          <p className="text-gray-400">尚未設定補品清單</p>
+          <p className="text-text-3">尚未設定補品清單</p>
           <p className="text-xs text-gray-300 mt-1">你可以自行新增，或由教練設定個人化補品方案</p>
         </div>
       )}
@@ -227,7 +227,7 @@ export default function DailyCheckIn({
                 <h4 className="text-sm font-medium text-gray-700">新增補品</h4>
                 <button
                   onClick={() => { setShowAddForm(false); setAddError(null) }}
-                  className="p-1 text-gray-400 hover:text-gray-600"
+                  className="p-1 text-text-3 hover:text-gray-600"
                 >
                   <X size={16} />
                 </button>

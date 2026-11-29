@@ -14,7 +14,7 @@
 .shell :global(.student-workout-panel) { overflow: hidden; padding: 0 20px 20px; border-radius: 20px; }
 .shell :global(.student-workout-header) { margin: 0 -20px 20px; padding: 24px 20px; background: #172026; align-items: flex-start; gap: 12px; }
 .shell :global(.student-workout-header h3) { color: #f8fafc; font-size: 24px; line-height: 1.4; letter-spacing: -.04em; }
-.shell :global(.student-workout-header .text-gray-400) { color: #b3bec7; }
+.shell :global(.student-workout-header .text-gray-400), .shell :global(.student-workout-header .text-text-3) { color: #b3bec7; }
 .shell :global(.student-workout-header .text-primary-600) { color: #c9dceb; }
 .shell :global(.student-workout-panel table th) { padding-top: 14px; padding-bottom: 14px; }
 .shell :global(.student-workout-panel table td) { padding-top: 12px; padding-bottom: 12px; }
