@@ -116,6 +116,30 @@ describe('SessionLogger 記組流程', () => {
     await waitFor(() => expect(window.localStorage.getItem(sessionDraftKey('test-client', DATE))).toBeNull())
   })
 
+  it('加動作：輸入俗名出動作庫建議（名稱＋器材），選了填入 name_zh；仍可自由輸入', async () => {
+    setupFetch()
+    renderLog()
+    fireEvent.click(screen.getByText(/記錄每一組/))
+    const box = await screen.findByRole('combobox', { name: '新增動作名稱' })
+    fireEvent.focus(box)
+    fireEvent.change(box, { target: { value: '臥推' } })
+    const list = screen.getByRole('listbox', { name: '動作建議' })
+    expect(list.querySelectorAll('[role="option"]').length).toBeLessThanOrEqual(8)
+    const opt = screen.getByRole('button', { name: /^槓鈴臥推/ })
+    expect(opt).toHaveTextContent('槓鈴')
+    fireEvent.click(opt)
+    expect((box as HTMLInputElement).value).toBe('槓鈴臥推')
+    expect(screen.queryByRole('listbox', { name: '動作建議' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '加入' }))
+    expect(await screen.findByRole('heading', { name: '槓鈴臥推' })).toBeInTheDocument()
+
+    // 自由輸入（動作庫沒有的名稱）照樣能加
+    fireEvent.change(box, { target: { value: '自創動作X' } })
+    expect(screen.queryByRole('listbox', { name: '動作建議' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '加入' }))
+    expect(await screen.findByRole('heading', { name: '自創動作X' })).toBeInTheDocument()
+  })
+
   it('關掉再開，進行中的組還在（草稿）', async () => {
     setupFetch([])
     const { unmount } = renderLog()

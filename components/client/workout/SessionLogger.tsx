@@ -20,6 +20,10 @@ import {
   formatElapsed,
   defaultRestSeconds,
 } from '@/lib/workout-session'
+import exercisesData from '@/data/libraries/exercises.json'
+import { suggestExercises, type ExerciseItem } from '@/lib/food-search'
+
+const EXERCISES = exercisesData as unknown as readonly ExerciseItem[]
 
 /**
  * 記組畫面 ②（全螢幕）：每個動作一張卡，一組一列「組｜上次｜kg｜次數｜RPE｜✓」。
@@ -107,6 +111,14 @@ export default function SessionLogger({
   const firstIncomplete = order.find(n => rows.some(r => r.exercise_name === n && !r.done)) ?? null
   const activeName = openName && order.includes(openName) ? openName : firstIncomplete
   const [newExercise, setNewExercise] = useState('')
+  // 「加動作」本地自動完成（動作庫 data/libraries/exercises.json）；仍可自由輸入，存檔照樣寫名稱字串
+  const [suggestOpen, setSuggestOpen] = useState(false)
+  const suggestions = useMemo(() => {
+    if (!suggestOpen) return []
+    const list = suggestExercises(EXERCISES, newExercise)
+    // 已經是完整動作名就收起來
+    return list.length === 1 && list[0].name_zh === newExercise.trim() ? [] : list
+  }, [suggestOpen, newExercise])
 
   // 組間休息
   const [rest, setRest] = useState<{ endsAt: number; total: number } | null>(null)
@@ -333,18 +345,48 @@ export default function SessionLogger({
 
           {loadState === 'ok' && (
             <form
-              onSubmit={e => { e.preventDefault(); onRowsChange(addExercise(rows, newExercise)); setOpenName(newExercise.trim() || null); setNewExercise('') }}
-              className="flex gap-2 pt-1"
+              onSubmit={e => { e.preventDefault(); onRowsChange(addExercise(rows, newExercise)); setOpenName(newExercise.trim() || null); setNewExercise(''); setSuggestOpen(false) }}
+              className="relative flex gap-2 pt-1"
             >
               <input
                 type="text"
+                role="combobox"
                 value={newExercise}
-                onChange={e => setNewExercise(e.target.value)}
+                onChange={e => { setNewExercise(e.target.value); setSuggestOpen(true) }}
+                onFocus={() => setSuggestOpen(true)}
+                onBlur={() => setSuggestOpen(false)}
                 placeholder="加動作（輸入名稱）"
                 aria-label="新增動作名稱"
+                aria-autocomplete="list"
+                aria-expanded={suggestions.length > 0}
+                aria-controls="exercise-suggest"
+                autoComplete="off"
                 className="flex-1 h-11 px-3 rounded-xl border border-slate-200 bg-white text-[15px] placeholder:text-text-3 focus:outline-none focus:ring-2 focus:ring-primary-500"
               />
               <button type="submit" disabled={!newExercise.trim()} className="h-11 px-4 rounded-xl bg-white border border-slate-200 text-sm font-semibold text-primary-600 disabled:opacity-50">加入</button>
+              {suggestions.length > 0 && (
+                <ul
+                  id="exercise-suggest"
+                  role="listbox"
+                  aria-label="動作建議"
+                  className="absolute left-0 right-0 bottom-full mb-1 z-10 bg-white border border-slate-200 rounded-xl shadow-sm max-h-[280px] overflow-y-auto divide-y divide-slate-100"
+                >
+                  {suggestions.map(x => (
+                    <li key={x.name_zh} role="option" aria-selected={false}>
+                      <button
+                        type="button"
+                        // mousedown 先擋掉 input blur，點得到選項
+                        onMouseDown={e => e.preventDefault()}
+                        onClick={() => { setNewExercise(x.name_zh); setSuggestOpen(false) }}
+                        className="w-full text-left px-3 min-h-[44px] flex items-center justify-between gap-2"
+                      >
+                        <span className="text-[15px] text-slate-900 truncate">{x.name_zh}</span>
+                        {x.equipment_zh && x.equipment_zh !== '—' && <span className="text-xs text-text-3 shrink-0">{x.equipment_zh}</span>}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </form>
           )}
         </div>

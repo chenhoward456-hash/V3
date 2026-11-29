@@ -2,13 +2,16 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { X } from 'lucide-react'
 import { kcalOf } from '@/lib/nutrition-day-targets'
+import FoodSearch, { type AddedFood } from './FoodSearch'
 
 /**
  * ④ 記一餐（底部彈出）：三個數字欄＋−/+＋快速鍵，即時「這餐 X kcal · 記完還剩 Y」。
  * 送出走現有 PATCH mode:'add'（新建列會帶 compliant: null，不灌水）。
  * 「沒算克數」→ 粗估整天（沿用 NutritionLog 的 ROUGH_ESTIMATES），走 PATCH mode:'set'。
- * 「最近記過」本輪不做（沒有每餐明細資料，等食物庫 meal_entries）。
+ * 「搜尋食物」（FoodSearch）：選食物＋克數 → 換算的 P/C/F 加進三格；送出仍是三格總數，PATCH 欄位不變。
+ * 「最近記過」本輪不做（沒有每餐明細資料，等 meal_entries migration 套用）。
  */
 
 export const ROUGH_ESTIMATES: { key: string; label: string; multiplier: number }[] = [
@@ -45,6 +48,8 @@ export default function LogMealSheet({ onClose, eaten, target, onSubmitMeal, onS
   const [vals, setVals] = useState<Record<Macro, string>>({ protein: '', carbs: '', fat: '' })
   const [mode, setMode] = useState<'meal' | 'rough'>('meal')
   const [saving, setSaving] = useState(false)
+  const [added, setAdded] = useState<AddedFood[]>([])
+  const addedSeq = useRef(0)
   const firstRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
@@ -66,6 +71,28 @@ export default function LogMealSheet({ onClose, eaten, target, onSubmitMeal, onS
     return Number.isFinite(v) && v > 0 ? v : 0
   }
   const set = (k: Macro, v: number) => setVals(prev => ({ ...prev, [k]: v <= 0 ? '' : String(r1(v)) }))
+  // 食物庫：加入＝三格各加上換算後的克數；移除＝扣回去（不低於 0）
+  const shiftVals = (d: { protein: number; carbs: number; fat: number }, sign: 1 | -1) =>
+    setVals(prev => {
+      const next = { ...prev }
+      for (const k of ['protein', 'carbs', 'fat'] as Macro[]) {
+        const cur = parseFloat(prev[k])
+        const v = (Number.isFinite(cur) && cur > 0 ? cur : 0) + sign * d[k]
+        next[k] = v <= 0.05 ? '' : String(r1(v))
+      }
+      return next
+    })
+  const addFood = (item: Omit<AddedFood, 'key'>) => {
+    addedSeq.current += 1
+    setAdded(prev => [...prev, { ...item, key: `f${addedSeq.current}` }])
+    shiftVals(item, 1)
+  }
+  const removeFood = (key: string) => {
+    const item = added.find(a => a.key === key)
+    if (!item) return
+    setAdded(prev => prev.filter(a => a.key !== key))
+    shiftVals(item, -1)
+  }
   const meal = { protein: n('protein'), carbs: n('carbs'), fat: n('fat') }
   const mealKcal = kcalOf(meal.protein, meal.carbs, meal.fat)
   const hasMeal = mealKcal > 0
@@ -117,6 +144,24 @@ export default function LogMealSheet({ onClose, eaten, target, onSubmitMeal, onS
 
           {mode === 'meal' ? (
             <>
+              <FoodSearch onAdd={addFood} />
+              {added.length > 0 && (
+                <ul aria-label="這餐已加的食物" className="mb-1 flex flex-wrap gap-1.5">
+                  {added.map(a => (
+                    <li key={a.key} className="inline-flex items-center gap-1 pl-2.5 rounded-lg bg-page text-[13px] text-slate-700 tabular-nums max-w-full">
+                      <span className="truncate">{a.name} {a.grams}g</span>
+                      <button
+                        type="button"
+                        onClick={() => removeFood(a.key)}
+                        aria-label={`移除 ${a.name}`}
+                        className="w-9 h-9 inline-flex items-center justify-center text-text-3 shrink-0"
+                      >
+                        <X size={14} aria-hidden="true" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
               {rows.map((row, i) => {
                 const g = gap(row.key)
                 return (
@@ -199,6 +244,7 @@ export default function LogMealSheet({ onClose, eaten, target, onSubmitMeal, onS
                   <button type="button" onClick={() => setMode('rough')} className="font-semibold text-primary-600 min-h-[44px]">用「少一點／差不多／小超／大超」估</button>
                 </p>
               )}
+              <p className="text-center text-xs text-text-3 mt-2">營養資料來源：衛生福利部食品藥物管理署</p>
             </>
           ) : (
             <>
