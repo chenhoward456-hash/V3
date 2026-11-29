@@ -506,8 +506,8 @@ export default function ClientDashboard() {
   // 「計畫」分頁頂端分段切換（訓練｜飲食｜補品）。null = 沿用預設（今天有排課→訓練，否則→飲食）。
   // 只是 state，不改路由。
   const [planSegChoice, setPlanSegChoice] = useState<'training' | 'nutrition' | 'supplement' | null>(null)
-  // 課表卡按「開始訓練」→ 遞增，TrainingLog 收到就打開記組
-  const [sessionOpenNonce, setSessionOpenNonce] = useState(0)
+  // 課表卡按「開始訓練」→ true；TrainingLog 打開記組畫面後回呼設回 false
+  const [sessionOpenRequest, setSessionOpenRequest] = useState(false)
 
   // 統一判斷今天是否為訓練日：已填記錄優先，沒填就看課表
   // 這樣碳水循環在你還沒填記錄時就能正確顯示訓練日碳水
@@ -1931,7 +1931,7 @@ export default function ClientDashboard() {
             onSelectedDayChange={setSelectedPlanDow}
             clientId={clientId as string}
             date={selectedDate}
-            onStartSession={() => setSessionOpenNonce(n => n + 1)}
+            onStartSession={c.training_enabled ? () => setSessionOpenRequest(true) : undefined}
           />
           </SectionErrorBoundary>
         )}
@@ -1948,6 +1948,7 @@ export default function ClientDashboard() {
           <CollapsibleSection
             id="section-training"
             title="訓練紀錄"
+            forceOpen={sessionOpenRequest}
             isCompleted={!!todayTraining}
             summaryLine={todayTraining ? `${(() => { const t = TRAINING_TYPES.find(x => x.value === todayTraining.training_type); return t ? `${t.emoji} ${t.label}` : '訓練' })()}${todayTraining.rpe ? ` · RPE ${todayTraining.rpe}` : ''}` : undefined}
             isToday={isToday}
@@ -1967,7 +1968,8 @@ export default function ClientDashboard() {
               planDayOfWeek={selectedPlanDow}
               trainingPlan={c.training_plan}
               tier={c.subscription_tier || 'free'}
-              openSessionNonce={sessionOpenNonce}
+              openSessionRequest={sessionOpenRequest}
+              onSessionRequestHandled={() => setSessionOpenRequest(false)}
             />
           </CollapsibleSection>
           </SectionErrorBoundary>

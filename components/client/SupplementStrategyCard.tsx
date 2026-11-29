@@ -42,7 +42,7 @@ export default function SupplementStrategyCard({ suggestions }: { suggestions: S
             </span>
           )}
         </span>
-        <span className={`text-text-3text-sm transition-transform ${open ? 'rotate-180' : ''}`}>▾</span>
+        <span className={`text-text-3 text-sm transition-transform ${open ? 'rotate-180' : ''}`}>▾</span>
       </button>
 
       {!open ? null : (

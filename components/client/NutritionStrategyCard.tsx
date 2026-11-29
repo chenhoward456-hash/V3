@@ -62,7 +62,7 @@ export default function NutritionStrategyCard({
 
         <div className="space-y-1.5 mb-3">
           <div className="flex items-start gap-1.5">
-            <span className="text-text-3text-xs shrink-0 mt-0.5">&#10003;</span>
+            <span className="text-text-3 text-xs shrink-0 mt-0.5">&#10003;</span>
             <span className="text-xs text-gray-600">系統已計算你的 TDEE 和巨量營養素</span>
           </div>
         </div>
@@ -70,7 +70,7 @@ export default function NutritionStrategyCard({
         {/* Locked features section */}
         <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 mb-3">
           <div className="flex items-start gap-2">
-            <Lock size={14} className="text-text-3shrink-0 mt-0.5" />
+            <Lock size={14} className="text-text-3 shrink-0 mt-0.5" />
             <div>
               <p className="text-xs text-gray-500 leading-relaxed">
                 碳循環自動排程、血檢飲食調整、基因保護機制 — 升級自主管理方案解鎖
@@ -138,7 +138,7 @@ export default function NutritionStrategyCard({
         <div className="space-y-1.5 mb-2">
           {strategies.map((s) => (
             <div key={s.key} className="flex items-start gap-1.5">
-              <span className="text-text-3text-xs shrink-0 mt-0.5">&#10003;</span>
+              <span className="text-text-3 text-xs shrink-0 mt-0.5">&#10003;</span>
               <span className="text-xs text-gray-700">{s.text}</span>
             </div>
           ))}

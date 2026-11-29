@@ -11,6 +11,7 @@ import {
   formatPrescription,
   estimateSessionMinutes,
 } from '@/lib/workout-session'
+import { useSessionDraftCount } from './workout/useSessionDraftCount'
 
 interface TodayWorkoutProps {
   trainingPlan: TrainingPlan
@@ -25,8 +26,6 @@ interface TodayWorkoutProps {
   date?: string
   /** 按「開始訓練」：父層打開記組畫面 */
   onStartSession?: () => void
-  /** 進行中草稿已勾幾組（>0 時按鈕改「接著記」） */
-  draftDoneSets?: number
 }
 
 const DAY_LABELS: Record<number, string> = {
@@ -49,8 +48,10 @@ const READINESS_UI: Record<Readiness['recommendedIntensity'], { dot: string; lab
 
 export default function TodayWorkout({
   trainingPlan, todayTrainingType, onOverrideTypeChange, onSelectedDayChange,
-  clientId, date, onStartSession, draftDoneSets = 0,
+  clientId, date, onStartSession,
 }: TodayWorkoutProps) {
+  // 進行中的記組草稿（localStorage）：有勾過組 → 按鈕改「接著記」
+  const draftDoneSets = useSessionDraftCount(clientId, date)
   const [showFullPlan, setShowFullPlan] = useState(false)
   // 手動切換的分化（null = 沿用預設）。點分化 chip 才會設值。
   const [overrideDow, setOverrideDow] = useState<number | null>(null)
