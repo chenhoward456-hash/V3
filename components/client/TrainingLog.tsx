@@ -65,9 +65,11 @@ interface TrainingLogProps {
   planDayOfWeek?: number | null  // 上方課表卡目前顯示的是課表哪一天（拉A/拉B 同類型，靠這個分辨）
   trainingPlan?: any
   tier?: string
+  /** 上方課表卡按「開始訓練」時遞增 → 打開記組 */
+  openSessionNonce?: number
 }
 
-export default function TrainingLog({ todayTraining, trainingLogs, wellness, clientId, date, onMutate, carbsTrainingDay, carbsRestDay, simpleMode, todayPlanType, overrideType, planDayOfWeek, trainingPlan, tier }: TrainingLogProps) {
+export default function TrainingLog({ todayTraining, trainingLogs, wellness, clientId, date, onMutate, carbsTrainingDay, carbsRestDay, simpleMode, todayPlanType, overrideType, planDayOfWeek, trainingPlan, tier, openSessionNonce = 0 }: TrainingLogProps) {
   const { ref: rpeChartRef, measured: rpeChartMeasured } = useMeasuredContainer()
   const today = date || getLocalDateStr()
   const [submitting, setSubmitting] = useState(false)
@@ -123,6 +125,20 @@ export default function TrainingLog({ todayTraining, trainingLogs, wellness, cli
   // 每個動作各自的上一次紀錄（不限同一天的分化）。key = 動作名稱
   const [lastByExercise, setLastByExercise] = useState<Record<string, ExerciseSet>>({})
   const [detailedLoaded, setDetailedLoaded] = useState(false)
+  const detailRef = useRef<HTMLDivElement>(null)
+
+  // 課表卡「開始訓練」→ 展開動作明細並捲過去
+  const [handledNonce, setHandledNonce] = useState(openSessionNonce)
+  if (openSessionNonce !== handledNonce) {
+    setHandledNonce(openSessionNonce)
+    if (openSessionNonce > 0) {
+      setShowDetailedSets(true)
+      setShowTrainingAdvanced(true)
+    }
+  }
+  useEffect(() => {
+    if (openSessionNonce > 0) detailRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }, [openSessionNonce])
   // 目前已載入的組合（類型|課表哪一天|日期），換組合才重抓
   const loadKeyRef = useRef('')
 
@@ -895,7 +911,7 @@ export default function TrainingLog({ todayTraining, trainingLogs, wellness, cli
 
         {/* 動作明細（展開式） */}
         {(!simpleMode || showTrainingAdvanced) && !isRest && !isCardio && (
-          <div>
+          <div ref={detailRef} className="scroll-mt-4">
             {!showDetailedSets ? (
               <button
                 onClick={() => setShowDetailedSets(true)}
