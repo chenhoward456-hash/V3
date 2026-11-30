@@ -23,6 +23,8 @@ import {
   pickCompoundLift,
   sessionDurationMinutes,
   buildSessionSummary,
+  previousSessionTonnage,
+  metaForReplacement,
   timedPrescription,
   formatPrescription,
   readSessionDraft,
@@ -312,7 +314,7 @@ export default function TrainingLog({ todayTraining, trainingLogs, wellness, cli
     setSessionMeta(m => {
       const src = m[from]
       if (!src || m[to]) return m
-      return { ...m, [to]: { rx: src.rx, rpe: src.rpe, note: null, timed: src.timed ?? null, replacedFrom: src.replacedFrom ?? from } }
+      return { ...m, [to]: metaForReplacement(src, from) }
     })
     setSessionDirty(true)
   }
@@ -515,6 +517,7 @@ export default function TrainingLog({ todayTraining, trainingLogs, wellness, cli
           now,
           manualMinutes: autoDuration,
           lastTypeRows,
+          lastByExercise,
           records,
         }))
         if (result.recoveryWarning) setTimeout(() => showToast(result.recoveryWarning, 'error'), 500)
@@ -538,7 +541,8 @@ export default function TrainingLog({ todayTraining, trainingLogs, wellness, cli
       let progressMsg = ''
       if (tonnage > 0 && lastSameType) {
         // 取上次同類型的動作明細計算 tonnage
-        const prevTonnage = workingSetsOnly(lastTypeRows).reduce((sum, s) => sum + (Number(s.weight) || 0) * (Number(s.reps) || 0), 0)
+        // 跟總結畫面同一套：上次同類型那天為主，沒有的動作補它自己的上一次
+        const prevTonnage = previousSessionTonnage(workingSetsOnly(filledSets).map(s => s.exercise_name), lastTypeRows, lastByExercise)
         if (prevTonnage > 0) {
           const diff = tonnage - prevTonnage
           const pct = Math.round((diff / prevTonnage) * 100)

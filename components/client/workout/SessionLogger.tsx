@@ -20,7 +20,12 @@ import {
   addWarmupSet,
   skipExercise,
   unskipExercise,
-  remainingSets,
+  remainingBreakdown,
+  formatRemainingHeadline,
+  formatRemainingItems,
+  formatCollapsedLine,
+  exerciseSetCounts,
+  restScrollDelta,
   sessionStats,
   setKindOf,
   restSecondsFor,
@@ -264,8 +269,10 @@ export default function SessionLogger({
   const [replacing, setReplacing] = useState<{ from: string; to: string } | null>(null)
   // F7：還有沒勾的組 → 就地確認
   const [confirmSave, setConfirmSave] = useState(false)
-  const remaining = useMemo(() => remainingSets(rows), [rows])
-  const remainingCount = remaining.reduce((s, x) => s + x.count, 0)
+  // N3：標題數字只算正式組（跟頂端「已完成 x / y 組」同一把尺），計時動作另外以「個動作」列
+  const remaining = useMemo(() => remainingBreakdown(rows), [rows])
+  const remainingCount = remaining.items.length
+  const showConfirm = confirmSave && remainingCount > 0
 
   // 組間休息
   const [rest, setRest] = useState<{ endsAt: number; total: number } | null>(null)
@@ -276,10 +283,19 @@ export default function SessionLogger({
   const headerRef = useRef<HTMLDivElement>(null)
   const barRef = useRef<HTMLDivElement>(null)
   const [barH, setBarH] = useState(96)
+  // 底部列每「長高」一次 +1（觸發重捲）；縮回去不加
+  const [barGrowSeq, setBarGrowSeq] = useState(0)
+  const lastBarH = useRef(0)
   useLayoutEffect(() => {
     const el = barRef.current
     if (!el) return
-    const measure = () => setBarH(Math.ceil(el.getBoundingClientRect().height))
+    // N1：確認卡出現／消失、倒數條出現／縮小 → ResizeObserver 重新量，捲動區底部 padding 跟著改
+    const measure = () => {
+      const h = Math.ceil(el.getBoundingClientRect().height)
+      if (lastBarH.current > 0 && h > lastBarH.current) setBarGrowSeq(n => n + 1)
+      lastBarH.current = h
+      setBarH(h)
+    }
     measure()
     if (typeof ResizeObserver === 'undefined') return
     const ro = new ResizeObserver(measure)
@@ -294,30 +310,35 @@ export default function SessionLogger({
     return () => { document.body.style.overflow = prev }
   }, [])
 
-  // F3：開始休息（或底部列長高）時，把目前動作卡「下一組」捲到底部列上方；動作標題也留在畫面內
+  // N1：開始休息、確認卡出現、或底部列長高（padding 已跟著更新）時，
+  //     把目前動作卡的「下一組那列＋卡片底部按鈕列」捲到底部列上方；空間夠時標題也留著。
   const restKey = rest?.endsAt ?? null
   useEffect(() => {
-    if (restKey == null) return
+    if (restKey == null && !showConfirm) return
     const raf = window.requestAnimationFrame(() => {
       const box = scrollRef.current
       if (!box) return
       const card = box.querySelector<HTMLElement>('[data-active-card="true"]')
       if (!card) return
-      const target = card.querySelector<HTMLElement>('[data-focus-row="true"]') ?? card
-      const heading = card.querySelector<HTMLElement>('h3') ?? card
-      const topLimit = (headerRef.current?.getBoundingClientRect().bottom ?? 0) + 8
-      const bottomLimit = window.innerHeight - barH - 8
-      const t = target.getBoundingClientRect()
-      const h = heading.getBoundingClientRect()
-      let delta = 0
-      if (t.bottom > bottomLimit) delta = t.bottom - bottomLimit
-      else if (h.top < topLimit) delta = h.top - topLimit
-      // 往下捲之後標題不能被頂列吃掉（空間夠時兩個都看得到）
-      if (delta > 0 && h.top - delta < topLimit) delta = Math.max(0, h.top - topLimit)
+      const focus = (card.querySelector<HTMLElement>('[data-focus-row="true"]') ?? card).getBoundingClientRect()
+      const heading = (card.querySelector<HTMLElement>('h3') ?? card).getBoundingClientRect()
+      const cardRect = card.getBoundingClientRect()
+      // 直接量底部列現在的上緣（比 state 的 barH 準：確認卡剛出現時 state 可能還沒更新）
+      const barTop = barRef.current?.getBoundingClientRect().top ?? window.innerHeight - barH
+      const delta = restScrollDelta({
+        focusTop: focus.top,
+        focusBottom: focus.bottom,
+        cardBottom: cardRect.bottom,
+        headingTop: heading.top,
+        topLimit: (headerRef.current?.getBoundingClientRect().bottom ?? 0) + 8,
+        bottomLimit: barTop - 8,
+      })
       if (Math.abs(delta) > 1) box.scrollBy?.({ top: delta, behavior: 'smooth' })
     })
     return () => window.cancelAnimationFrame(raf)
-  }, [restKey, barH, activeName])
+    // barGrowSeq：底部列長高（確認卡出現／倒數條出現）才重捲；縮回去不動學員的位置
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [restKey, showConfirm, barGrowSeq, activeName])
 
   const onToggle = (row: SessionSetRow) => {
     const next = toggleSetDone(rows, row.id)
@@ -465,13 +486,18 @@ export default function SessionLogger({
                     <span className="min-w-0">
                       <span className="block text-[15px] font-semibold text-slate-900 truncate">{name}</span>
                       <span className="block text-[13px] text-text-3 tabular-nums">
-                        {isTimed ? '完成' : `${doneLive}/${live.length} 組`}{bestStr ? ` · 最佳 ${bestStr}` : ''}{skippedN > 0 ? ` · 略過 ${skippedN} 組` : ''}
+                        {formatCollapsedLine(rows, name, { timed: isTimed, best: bestStr })}
                       </span>
                     </span>
                     {hasPr(name) && <span className="ml-auto bg-primary-600 text-white text-xs font-bold tracking-wider px-2 py-0.5 rounded-md">PR</span>}
                   </button>
                 )
               }
+              // 沒做完、也沒展開：做過幾組就顯示「正式組 x/y」（熱身不算進去）
+              const cnt = exerciseSetCounts(rows, name)
+              const partial = isTimed
+                ? (doneLive > 0 ? `${doneLive}/${live.length} 組` : null)
+                : (cnt.workDone > 0 || cnt.warmupDone > 0 ? `${cnt.workDone}/${cnt.workTotal} 組` : null)
               return (
                 <button
                   key={name}
@@ -482,7 +508,7 @@ export default function SessionLogger({
                   <span className="w-6 h-6 rounded-[7px] bg-primary-50 text-primary-700 text-xs font-bold flex items-center justify-center shrink-0 tabular-nums">{exIdx + 1}</span>
                   <span className="font-semibold text-slate-900 min-w-0 truncate">{name}</span>
                   <span className="ml-auto text-[13px] shrink-0 tabular-nums">
-                    {doneLive > 0 ? `${doneLive}/${live.length} 組` : (m?.timed || m?.rx || `${live.length} 組`)}
+                    {partial ?? (m?.timed || m?.rx || `${isTimed ? live.length : cnt.workTotal} 組`)}
                   </span>
                 </button>
               )
@@ -563,6 +589,11 @@ export default function SessionLogger({
                 {m?.note && (
                   <div className="bg-page rounded-[10px] px-2.5 py-2 text-[13px] text-slate-600 mb-2.5 whitespace-pre-wrap break-words">
                     <b className="text-primary-700">教練：</b>{m.note}
+                  </div>
+                )}
+                {!m?.note && m?.replacedFrom && m?.replacedNote && (
+                  <div className="bg-page rounded-[10px] px-2.5 py-2 text-[13px] text-slate-600 mb-2.5 whitespace-pre-wrap break-words">
+                    <b className="text-primary-700">原動作（{m.replacedFrom}）教練備註：</b>{m.replacedNote}
                   </div>
                 )}
 
@@ -668,7 +699,7 @@ export default function SessionLogger({
                   </p>
                 )}
 
-                <div className="flex gap-2 mt-1.5">
+                <div data-card-actions="true" className="flex gap-2 mt-1.5">
                   <button type="button" onClick={() => onRowsChange(addSetToExercise(rows, name))} className="flex-1 h-11 rounded-[10px] bg-page text-sm font-semibold text-primary-600">＋ 加一組</button>
                   {!isTimed && (
                     <button type="button" onClick={() => onRowsChange(fillFromPreviousSet(rows, name))} className="flex-1 h-11 rounded-[10px] bg-page text-sm font-semibold text-primary-600">照上一組填</button>
@@ -715,6 +746,8 @@ export default function SessionLogger({
               onAdjust={d => setRest(r => (r ? { endsAt: Math.max(Date.now(), r.endsAt + d * 1000), total: Math.max(15, r.total + d) } : r))}
               onSkip={finishRest}
               onFinish={finishRest}
+              // N1：確認卡出現時縮成一行小條，不跟確認卡疊在一起
+              compact={showConfirm}
               className="mb-2"
             />
           </div>
@@ -729,12 +762,12 @@ export default function SessionLogger({
               >
                 完成
               </button>
-            ) : confirmSave && remainingCount > 0 ? (
+            ) : showConfirm ? (
               // F7：就地確認（不用 window.confirm）
               <div role="alertdialog" aria-label="還有組沒勾" className="bg-white border border-slate-200 rounded-2xl p-3.5">
-                <p className="text-[15px] font-semibold text-slate-900">還有 {remainingCount} 組沒勾</p>
+                <p className="text-[15px] font-semibold text-slate-900">{formatRemainingHeadline(remaining)}</p>
                 <p className="text-[13px] text-slate-600 mt-0.5 break-words">
-                  {remaining.map(x => `${x.name} ${x.count} 組`).join('、')}
+                  {formatRemainingItems(remaining)}
                 </p>
                 <div className="flex gap-2 mt-3">
                   <button

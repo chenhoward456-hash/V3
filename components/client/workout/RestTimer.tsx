@@ -18,9 +18,11 @@ interface RestTimerProps {
   /** 倒數到 0 時呼叫一次（父層把 endsAt 設回 null） */
   onFinish: () => void
   className?: string
+  /** 縮成一行小條（底部列還有確認卡時用） */
+  compact?: boolean
 }
 
-export default function RestTimer({ endsAt, totalSeconds, onAdjust, onSkip, onFinish, className = '' }: RestTimerProps) {
+export default function RestTimer({ endsAt, totalSeconds, onAdjust, onSkip, onFinish, className = '', compact = false }: RestTimerProps) {
   const [now, setNow] = useState(() => Date.now())
 
   useEffect(() => {
@@ -43,6 +45,32 @@ export default function RestTimer({ endsAt, totalSeconds, onAdjust, onSkip, onFi
 
   if (endsAt == null) return null
   const pct = totalSeconds > 0 ? Math.min(100, Math.max(0, (remaining / totalSeconds) * 100)) : 0
+
+  // 底部有確認卡時：縮成一行小條（高 36px），只留時間＋跳過，不跟確認卡疊
+  if (compact) {
+    return (
+      <div
+        role="timer"
+        aria-live="off"
+        aria-label={`組間休息剩 ${formatClock(remaining)}`}
+        className={`relative h-9 bg-ink-900 text-on-ink rounded-xl pl-3 pr-1 flex items-center gap-2 overflow-hidden ${className}`}
+      >
+        <span className="text-xs text-on-ink-muted shrink-0">休息</span>
+        <span className="text-[15px] leading-none font-bold tabular-nums">{formatClock(remaining)}</span>
+        <button
+          type="button"
+          onClick={onSkip}
+          aria-label="跳過休息"
+          className="ml-auto h-7 px-2.5 rounded-lg text-xs font-semibold text-on-ink-accent active:bg-ink-700"
+        >
+          跳過
+        </button>
+        <div className="absolute left-0 right-0 bottom-0 h-[2px] bg-ink-600" aria-hidden="true">
+          <i className="block h-full bg-on-ink-accent" style={{ width: `${pct}%` }} />
+        </div>
+      </div>
+    )
+  }
 
   return (
     <div

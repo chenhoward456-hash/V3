@@ -141,6 +141,8 @@ export async function GET(request: NextRequest) {
       weight: number | null
       reps: number | null
       num_sets: number
+      /** 那天這個動作的每一組正式組（總結「比上次同類型」補算用） */
+      sets: Array<{ weight: number | null; reps: number | null }>
     }> = {}
 
     // 熱身組／計時動作不算「上次」（note='熱身'／'計時'，見 lib/training-set-kind）
@@ -156,9 +158,11 @@ export async function GET(request: NextRequest) {
           weight: s.weight as number | null,
           reps: s.reps as number | null,
           num_sets: 1,
+          sets: [{ weight: s.weight as number | null, reps: s.reps as number | null }],
         }
       } else if (existing.date === s.date) {
         existing.num_sets += 1   // 同一天的其他組 → 累加組數
+        existing.sets.push({ weight: s.weight as number | null, reps: s.reps as number | null })
       }
       // 更舊日期的同名動作直接忽略
     }
