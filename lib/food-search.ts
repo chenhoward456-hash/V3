@@ -6,7 +6,8 @@
  * 或是某個 term 的開頭 → 該組 ids 依序置頂並帶 commonLabel（完全相符的組先於開頭相符的組）；
  * 其餘：完全相符 ＞ 開頭相符 ＞ 包含；同一級裡「數值待確認」(needsReview) 排後面，
  * 再來「平均值」品項優先、名稱本身相符優先於俗名相符、名稱短的優先。
- * 正規化：NFKC（全形→半形，含全形空白）、小寫、去掉所有空白。
+ * 正規化：NFKC（全形→半形，含全形空白）、小寫、去掉所有空白；食物另外套同義字（normalizeFoodText：奶／乳、吐司／土司、起司／起士／乾酪、番／蕃）。
+ * 同級同樣靠俗名命中時，常見外食估算（estimated）排在食藥署品項前面。
  */
 
 /** 每 100g 的營養數值；資料集裡少數欄位是 null（例：糖的蛋白質），加進一餐時當 0 */
@@ -90,6 +91,24 @@ export function normalizeQuery(s: string): string {
   return s.normalize('NFKC').toLowerCase().replace(/\s+/g, '')
 }
 
+/**
+ * 食物同義字（2026-12-01 Howard：「同義字比對也一起修」）：搜尋時兩邊都換成同一個寫法，不改資料原名。
+ * 奶／乳（低脂鮮奶 → 低脂鮮乳）、吐司／土司、起司／起士／乾酪、番／蕃。雙向：查詢字和資料都過這一關。
+ * 只用在食物庫（名稱、俗名、常用名 terms），動作庫不套用。
+ */
+const FOOD_SYNONYMS: readonly [RegExp, string][] = [
+  [/乾酪|起士/g, '起司'],
+  [/吐司/g, '土司'],
+  [/乳/g, '奶'],
+  [/蕃/g, '番'],
+]
+
+export function normalizeFoodText(s: string): string {
+  let t = normalizeQuery(s)
+  for (const [re, to] of FOOD_SYNONYMS) t = t.replace(re, to)
+  return t
+}
+
 /** 0＝完全相符、1＝開頭相符、2＝包含、-1＝不相符 */
 function matchRank(term: string, q: string): number {
   if (term === q) return 0
@@ -106,10 +125,12 @@ interface Indexed<T> {
   demote: boolean
   /** 同分時優先（食物＝「平均值」品項） */
   prefer: boolean
+  /** 同樣靠俗名命中時優先（食物＝常見外食估算：它的俗名就是學員日常說法，例：青菜→燙青菜、壽司→握壽司） */
+  boost?: boolean
 }
 
-function rankAll<T>(index: Indexed<T>[], rawQuery: string, limit: number, skip?: ReadonlySet<T>): T[] {
-  const q = normalizeQuery(rawQuery)
+function rankAll<T>(index: Indexed<T>[], rawQuery: string, limit: number, skip?: ReadonlySet<T>, norm: (s: string) => string = normalizeQuery): T[] {
+  const q = norm(rawQuery)
   if (!q || limit <= 0) return []
   const hits: { e: Indexed<T>; rank: number; viaAlias: number }[] = []
   for (const e of index) {
@@ -129,6 +150,7 @@ function rankAll<T>(index: Indexed<T>[], rawQuery: string, limit: number, skip?:
     Number(a.e.demote) - Number(b.e.demote) ||
     Number(b.e.prefer) - Number(a.e.prefer) ||
     a.viaAlias - b.viaAlias ||
+    Number(!!b.e.boost) - Number(!!a.e.boost) ||
     a.e.name.length - b.e.name.length ||
     a.e.order - b.e.order
   )
@@ -144,11 +166,12 @@ function foodIndex(foods: readonly FoodItem[]): Indexed<FoodItem>[] {
   if (!idx) {
     idx = foods.map((f, i) => ({
       item: f,
-      name: normalizeQuery(f.name),
-      aliases: (f.aliases ?? []).map(normalizeQuery).filter(Boolean),
+      name: normalizeFoodText(f.name),
+      aliases: (f.aliases ?? []).map(normalizeFoodText).filter(Boolean),
       order: i,
       demote: !!f.needsReview,
       prefer: f.name.includes('平均值'),
+      boost: !!f.estimated,
     }))
     foodIndexCache.set(foods, idx)
   }
@@ -186,7 +209,7 @@ function commonHits(foods: readonly FoodItem[], common: readonly CommonFoodGroup
   const exact: CommonFoodGroup[] = []
   const prefix: CommonFoodGroup[] = []
   for (const g of common) {
-    const terms = g.terms.map(normalizeQuery).filter(Boolean)
+    const terms = g.terms.map(normalizeFoodText).filter(Boolean)
     if (terms.includes(q)) exact.push(g)
     else if (terms.some(t => t.startsWith(q))) prefix.push(g)
   }
@@ -212,11 +235,11 @@ export function searchFoods(
   common: readonly CommonFoodGroup[] = [],
 ): FoodHit[] {
   if (typeof q !== 'string' || q.trim().length === 0 || q.length > FOOD_QUERY_MAX_LEN) return []
-  const pinned = common.length ? commonHits(foods, common, normalizeQuery(q)).slice(0, limit) : []
-  if (pinned.length === 0) return rankAll(foodIndex(foods), q, limit)
+  const pinned = common.length ? commonHits(foods, common, normalizeFoodText(q)).slice(0, limit) : []
+  if (pinned.length === 0) return rankAll(foodIndex(foods), q, limit, undefined, normalizeFoodText)
   const byId = foodById(foods)
   const skip = new Set(pinned.map(p => byId.get(p.id)!))
-  return [...pinned, ...rankAll(foodIndex(foods), q, limit - pinned.length, skip)]
+  return [...pinned, ...rankAll(foodIndex(foods), q, limit - pinned.length, skip, normalizeFoodText)]
 }
 
 /** 動作名稱自動完成：name_zh＋aliases，最多 8 筆 */
