@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { verifyCoachAuth } from '@/lib/auth-middleware'
 import { createServiceSupabase } from '@/lib/supabase'
+import { workingSetsOnly } from '@/lib/training-set-kind'
 
 const supabase = createServiceSupabase()
 
@@ -49,7 +50,7 @@ export async function GET(request: NextRequest) {
       supabase.from('body_composition').select('id, client_id, date, weight, height, body_fat').eq('client_id', realId).order('date', { ascending: false }).limit(365),
       supabase.from('lab_results').select('*').eq('client_id', realId).order('date', { ascending: false }),
       supabase.from('nutrition_logs').select('*').eq('client_id', realId).gte('date', sinceDate).order('date', { ascending: true }),
-      supabase.from('training_sets').select('id, client_id, date, exercise_name, muscle_group, set_number, weight, reps, rpe, is_main_lift').eq('client_id', realId).gte('date', sinceDate90).order('date', { ascending: true }),
+      supabase.from('training_sets').select('id, client_id, date, exercise_name, muscle_group, set_number, weight, reps, rpe, is_main_lift, note').eq('client_id', realId).gte('date', sinceDate90).order('date', { ascending: true }),
       // personal_notes weight ≥ 7 + 還在有效期內 — 給「動態調整建議」做個人化保護
       supabase.from('personal_notes').select('id, category, note, weight, relevant_until').eq('client_id', realId).gte('weight', 7).or(`relevant_until.is.null,relevant_until.gte.${today}`).order('weight', { ascending: false }),
     ])
@@ -70,7 +71,8 @@ export async function GET(request: NextRequest) {
       bodyData: [...(bodyRes.data || [])].reverse(),
       labResults: labRes.data || [],
       nutritionLogs: nutritionRes.data || [],
-      trainingSets: trainingSetsRes.data || [],
+      // 只給統計用（e1RM／每週訓練量／肌群組數）→ 熱身組／計時動作先濾掉
+      trainingSets: workingSetsOnly(trainingSetsRes.data),
       personalNotes: authorized ? (notesRes.data || []) : [],
     })
   } catch (err) {

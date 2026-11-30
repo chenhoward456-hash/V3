@@ -7,6 +7,7 @@ import { formatClock } from '@/lib/workout-session'
  * 組間休息倒數（純前端，不存 DB）。
  * 由父層控制：endsAt＝倒數結束的時間戳（ms），null＝不顯示。
  * 用「結束時間」而不是每秒遞減，手機鎖屏／切 app 回來時間仍然對。
+ * 單行精簡（高 52px）：「休息 1:55 　−15 +15 跳過」，底下一條細進度線。
  */
 interface RestTimerProps {
   endsAt: number | null
@@ -48,13 +49,11 @@ export default function RestTimer({ endsAt, totalSeconds, onAdjust, onSkip, onFi
       role="timer"
       aria-live="off"
       aria-label={`組間休息剩 ${formatClock(remaining)}`}
-      className={`relative bg-ink-900 text-on-ink rounded-2xl px-3.5 pt-3 pb-4 flex items-center gap-3 shadow-[0_10px_30px_rgba(14,26,34,0.35)] ${className}`}
+      className={`relative h-[52px] bg-ink-900 text-on-ink rounded-2xl pl-4 pr-1.5 flex items-center gap-2 overflow-hidden shadow-[0_6px_20px_rgba(14,26,34,0.30)] ${className}`}
     >
-      <div>
-        <div className="text-xs text-on-ink-muted">組間休息</div>
-        <div className="text-[26px] leading-tight font-extrabold tracking-tight tabular-nums">{formatClock(remaining)}</div>
-      </div>
-      <div className="ml-auto flex gap-1.5">
+      <span className="text-[13px] text-on-ink-muted shrink-0">休息</span>
+      <span className="text-[22px] leading-none font-extrabold tracking-tight tabular-nums">{formatClock(remaining)}</span>
+      <div className="ml-auto flex gap-1">
         {[
           { label: '−15', onClick: () => onAdjust(-15), aria: '少休 15 秒' },
           { label: '+15', onClick: () => onAdjust(15), aria: '多休 15 秒' },
@@ -65,14 +64,14 @@ export default function RestTimer({ endsAt, totalSeconds, onAdjust, onSkip, onFi
             type="button"
             onClick={b.onClick}
             aria-label={b.aria}
-            className="h-11 min-w-[44px] px-2.5 rounded-[9px] border border-ink-600 text-[13px] font-semibold text-on-ink-accent tabular-nums active:bg-ink-700"
+            className="h-10 min-w-[44px] px-2.5 rounded-[9px] border border-ink-600 text-[13px] font-semibold text-on-ink-accent tabular-nums active:bg-ink-700"
           >
             {b.label}
           </button>
         ))}
       </div>
-      <div className="absolute left-3.5 right-3.5 bottom-1.5 h-[3px] rounded bg-ink-600 overflow-hidden" aria-hidden="true">
-        <i className="block h-full rounded bg-on-ink-accent" style={{ width: `${pct}%` }} />
+      <div className="absolute left-0 right-0 bottom-0 h-[3px] bg-ink-600" aria-hidden="true">
+        <i className="block h-full bg-on-ink-accent" style={{ width: `${pct}%` }} />
       </div>
     </div>
   )

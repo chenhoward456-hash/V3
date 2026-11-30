@@ -17,7 +17,7 @@ export async function loadLongevity(supabase: SupabaseClient, clientDbId: string
     supabase.from('nutrition_logs').select('date, calories').eq('client_id', clientDbId).order('date'),
     supabase.from('training_logs').select('date, training_type').eq('client_id', clientDbId).order('date'),
     supabase.from('daily_wellness').select('date, sleep_quality').eq('client_id', clientDbId).order('date'),
-    supabase.from('training_sets').select('date, exercise_name, weight, reps, is_main_lift').eq('client_id', clientDbId).eq('is_main_lift', true).order('date'),
+    supabase.from('training_sets').select('date, exercise_name, weight, reps, is_main_lift, note').eq('client_id', clientDbId).eq('is_main_lift', true).order('date'),
     supabase.from('lab_hypotheses').select('*').eq('client_id', clientDbId).order('created_at', { ascending: false }),
     supabase.from('fitness_markers').select('id, kind, date, value, method, note').eq('client_id', clientDbId).order('date'),
     supabase.from('decathlon_goals').select('id, event, capacity, created_at').eq('client_id', clientDbId).order('created_at'),

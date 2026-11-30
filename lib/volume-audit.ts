@@ -24,6 +24,7 @@
  */
 
 import exercisesLibrary from '@/data/libraries/exercises.json'
+import { isWorkingSet } from './training-set-kind'
 
 export type Muscle =
   | 'chest' | 'back' | 'traps'
@@ -840,10 +841,11 @@ export function planVolume(trainingPlan: any): VolumeResult {
 }
 
 /** 實做（training_sets）的組數。每一筆 = 1 組。 */
-export function actualVolume(sets: Array<{ exercise_name: string | null }>): VolumeResult {
+export function actualVolume(sets: Array<{ exercise_name: string | null; note?: string | null }>): VolumeResult {
   const r = emptyResult()
   for (const s of sets) {
-    if (!s?.exercise_name) continue
+    // 熱身組／計時動作不算肌群組數（note='熱身'／'計時'）
+    if (!s?.exercise_name || !isWorkingSet(s)) continue
     addSets(r, s.exercise_name, 1)
   }
   return r

@@ -5,6 +5,7 @@ import { sanitizeTextField, rateLimit, getClientIP } from '@/lib/auth-middleware
 import { validateBody } from '@/lib/schemas/validate'
 import { trainingSetsSchema } from '@/lib/schemas/api'
 import { getClientAccessBlock } from '@/lib/active-client'
+import { isWorkingSet } from '@/lib/training-set-kind'
 
 const logger = createLogger('api-training-sets')
 const supabaseAdmin = createServiceSupabase()
@@ -122,7 +123,7 @@ export async function GET(request: NextRequest) {
 
     const { data: recentSets, error: recentError } = await supabaseAdmin
       .from('training_sets')
-      .select('exercise_name, muscle_group, weight, reps, rpe, is_main_lift, date, set_number')
+      .select('exercise_name, muscle_group, weight, reps, rpe, is_main_lift, date, set_number, note')
       .eq('client_id', resolvedId)
       .lt('date', date)
       .gte('date', sinceStr)
@@ -142,7 +143,8 @@ export async function GET(request: NextRequest) {
       num_sets: number
     }> = {}
 
-    for (const s of recentSets ?? []) {
+    // 熱身組／計時動作不算「上次」（note='熱身'／'計時'，見 lib/training-set-kind）
+    for (const s of (recentSets ?? []).filter(isWorkingSet)) {
       const key = s.exercise_name as string
       const existing = lastByExercise[key]
       if (!existing) {

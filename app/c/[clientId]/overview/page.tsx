@@ -12,6 +12,7 @@ import { useClientData } from '@/hooks/useClientData'
 import { TRAINING_TYPES } from '@/components/client/types'
 import { actualVolume, MUSCLE_LABEL } from '@/lib/volume-audit'
 import { getLocalDateStr } from '@/lib/date-utils'
+import { workingSetsOnly } from '@/lib/training-set-kind'
 
 const getTypeBgColor = (type: string) => {
   const colors: Record<string, string> = {
@@ -41,6 +42,7 @@ interface TrainingSet {
   reps: number | null
   rpe: number | null
   is_main_lift: boolean
+  note?: string | null
 }
 
 export default function ClientOverviewPage() {
@@ -80,7 +82,8 @@ export default function ClientOverviewPage() {
     if (!isCoachGuided || !c?.unique_code) return
     fetch(`/api/training-sets-range?clientId=${c.unique_code}&days=90`)
       .then(r => r.ok ? r.json() : null)
-      .then(j => { if (j?.data) setTrainingSets(j.data) })
+      // 熱身組／計時動作不算 e1RM、每週訓練量、肌群組數
+      .then(j => { if (j?.data) setTrainingSets(workingSetsOnly(j.data as TrainingSet[])) })
       .catch(() => {})
   }, [isCoachGuided, c?.unique_code])
 

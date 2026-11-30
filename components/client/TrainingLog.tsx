@@ -11,16 +11,25 @@ import { DEFAULT_COMPOUND_LIFT, compoundLiftOf, mainLiftOfPlanDay, labelToTraini
 import {
   type SessionSetRow,
   type SessionExerciseMeta,
+  type ExerciseRecord,
+  type SessionSummary,
   rowsFromSaved,
   rowsFromPlan,
   rowsFromLastSession,
   sessionRowsToPayload,
-  bestE1rmByExercise,
+  sessionStats,
+  exerciseRecords,
+  replaceExercise,
+  pickCompoundLift,
+  sessionDurationMinutes,
+  buildSessionSummary,
+  timedPrescription,
   formatPrescription,
   readSessionDraft,
   writeSessionDraft,
   clearSessionDraft,
 } from '@/lib/workout-session'
+import { workingSetsOnly } from '@/lib/training-set-kind'
 import SessionLogger from './workout/SessionLogger'
 import { useSessionDraftCount } from './workout/useSessionDraftCount'
 
@@ -139,9 +148,18 @@ export default function TrainingLog({ todayTraining, trainingLogs, wellness, cli
   const [sessionStartedAt, setSessionStartedAt] = useState<number | null>(null)
   // 學員動過（勾組／改數字）才寫草稿，避免「只是打開看」也跳「接著記」
   const [sessionDirty, setSessionDirty] = useState(false)
-  const [bestE1rm, setBestE1rm] = useState<Record<string, number>>({})
-  // 上次同類型那天的逐組（送出後 toast 比訓練量用）
-  const [lastTypeRows, setLastTypeRows] = useState<Array<{ weight?: number | null; reps?: number | null }>>([])
+  // 各動作「上次最佳／歷史最重／最佳推估 1RM」（卡片小字、PR 用；近 120 天，只讀）
+  const [records, setRecords] = useState<Record<string, ExerciseRecord>>({})
+  // 上次同類型那天的逐組（總結／toast 比訓練量用）
+  const [lastTypeRows, setLastTypeRows] = useState<Array<{ exercise_name: string; set_number?: number | null; weight?: number | null; reps?: number | null; note?: string | null }>>([])
+  // 每個動作自己的上一次（換動作時重算「上次」用）
+  const [lastByExercise, setLastByExercise] = useState<Record<string, any>>({})
+  // F8：存檔成功後的總結（有值 → 記組畫面顯示總結，按「完成」才關）
+  const [sessionSummary, setSessionSummary] = useState<SessionSummary | null>(null)
+  // F9：學員自己在表單改過時長 → 用學員的；沒改 → 用記組畫面開著的時間
+  const durationEditedRef = useRef(false)
+  // F12：有教練課表時，下面的表單收成一行「沒照課表練？快速打卡」
+  const [quickFormOpen, setQuickFormOpen] = useState(false)
   const [reloadSeq, setReloadSeq] = useState(0)
   // 目前已載入的組合（類型|課表哪一天|日期|重試次數），換組合才重抓
   const loadKeyRef = useRef('')
@@ -195,7 +213,13 @@ export default function TrainingLog({ todayTraining, trainingLogs, wellness, cli
         const meta: Record<string, SessionExerciseMeta> = {}
         for (const ex of planExercises) {
           if (!ex?.name) continue
-          meta[ex.name.trim()] = { rx: formatPrescription(ex.sets, ex.reps), rpe: ex.rpe || null, note: ex.note?.trim() || null }
+          meta[ex.name.trim()] = {
+            rx: formatPrescription(ex.sets, ex.reps),
+            rpe: ex.rpe || null,
+            note: ex.note?.trim() || null,
+            // 處方是「5分鐘」「呼氣縮15-20秒」→ 計時動作
+            timed: timedPrescription(ex.sets, ex.reps),
+          }
         }
 
         const draft = readSessionDraft(clientId, today)
@@ -204,7 +228,8 @@ export default function TrainingLog({ todayTraining, trainingLogs, wellness, cli
           // ⓪ 有草稿 → 接著記。草稿沒有、但 DB 今天已存的動作補在後面（存檔是整天覆蓋，不能漏）
           const inDraft = new Set(draft.rows.map(r => r.exercise_name))
           rows = [...draft.rows, ...rowsFromSaved(saved.filter(s => !inDraft.has(s.exercise_name)), prevRows, byExercise)]
-          Object.assign(meta, draft.meta)
+          // 逐動作合併：舊草稿的 meta 沒有 timed 等新欄位，不能整個蓋掉課表算出來的
+          for (const [k, v] of Object.entries(draft.meta || {})) meta[k] = { ...meta[k], ...v }
           setSessionStartedAt(draft.startedAt)
           setSessionDirty(true)
         } else if (saved.length > 0) {
@@ -225,6 +250,7 @@ export default function TrainingLog({ todayTraining, trainingLogs, wellness, cli
         setSessionRows(rows)
         setSessionMeta(meta)
         setLastTypeRows(prevRows)
+        setLastByExercise(byExercise)
         setSessionLoadState('ok')
       } catch (err: any) {
         if (err?.name === 'AbortError') return
@@ -233,10 +259,10 @@ export default function TrainingLog({ todayTraining, trainingLogs, wellness, cli
       }
     }
     loadSets()
-    // PR 判斷用：近 120 天逐組（只讀；失敗就不標 PR）
+    // 「上次最佳 · 紀錄」與 PR 判斷用：近 120 天逐組（只讀；失敗就不顯示）
     fetch(`/api/training-sets-range?clientId=${encodeURIComponent(clientId)}&days=120`, { signal: controller.signal })
       .then(r => (r.ok ? r.json() : null))
-      .then(json => { if (Array.isArray(json?.data)) setBestE1rm(bestE1rmByExercise(json.data, today)) })
+      .then(json => { if (Array.isArray(json?.data)) setRecords(exerciseRecords(json.data, today)) })
       .catch(() => { /* 靜默 */ })
     return () => controller.abort()
   }, [sessionOpen, form.training_type, planDayOfWeek, clientId, today, sessionPlanDay, reloadSeq])
@@ -280,6 +306,27 @@ export default function TrainingLog({ todayTraining, trainingLogs, wellness, cli
     setSessionDirty(true)
   }
 
+  // F5：換動作。沒勾的組改新名稱（已勾的保留原名）、用新名稱的上次紀錄重算；處方沿用原本那格
+  const onReplaceExercise = (from: string, to: string) => {
+    setSessionRows(rows => replaceExercise(rows, from, to, lastTypeRows, lastByExercise))
+    setSessionMeta(m => {
+      const src = m[from]
+      if (!src || m[to]) return m
+      return { ...m, [to]: { rx: src.rx, rpe: src.rpe, note: null, timed: src.timed ?? null, replacedFrom: src.replacedFrom ?? from } }
+    })
+    setSessionDirty(true)
+  }
+
+  // F8：總結畫面按「完成」→ 關掉；下次打開重新讀 DB（剛存的組才會出現）
+  const onSummaryDone = () => {
+    setSessionSummary(null)
+    setSessionOpen(false)
+    setSessionRows([])
+    setSessionStartedAt(null)
+    loadKeyRef.current = ''
+    setSessionLoadState('idle')
+  }
+
   const sessionDoneCount = sessionRows.filter(r => r.done).length
 
   // 讀取中先畫的骨架：課表那天的動作＋處方（純顯示，不進 rows）
@@ -318,6 +365,10 @@ export default function TrainingLog({ todayTraining, trainingLogs, wellness, cli
 
   const isRest = form.training_type === 'rest'
   const isCardio = form.training_type === 'cardio'
+  // F12：有教練課表、今天（看的這天）排了訓練 → 唯一入口是上方課表卡的主按鈕；
+  //      這裡的表單收成一行「沒照課表練？快速打卡」。休息日／有氧／沒課表照舊顯示表單。
+  const hasPlanCard = !!trainingPlan?.days?.length
+  const planGated = hasPlanCard && !!selectedPlanDay && !isRest && !isCardio && !quickFormOpen
   const hasCarbCycling = !!(carbsTrainingDay && carbsRestDay)
 
   // 有氧子類型
@@ -371,7 +422,9 @@ export default function TrainingLog({ todayTraining, trainingLogs, wellness, cli
     return { ...last, daysAgo }
   }, [form.training_type, trainingLogs, today])
 
-  const handleSubmit = async () => {
+  /** fromSession = 從記組畫面按「完成訓練 · 存檔」（成功後顯示總結，不收起） */
+  const handleSubmit = async (opts?: { fromSession?: boolean }) => {
+    const fromSession = opts?.fromSession === true
     if (!form.training_type) {
       showToast('請選擇訓練類型', 'error')
       return
@@ -380,12 +433,28 @@ export default function TrainingLog({ todayTraining, trainingLogs, wellness, cli
     // 引擎有 fallback（duration 預設 45min、RPE 預設 6）
     setSubmitting(true)
     try {
-      // 逐組：只送勾了的組（含進畫面前已存的組），set_number 以動作為單位連續編號
+      const now = Date.now()
+      // 逐組：只送勾了的組（含進畫面前已存的組、熱身組 note='熱身'、計時 note='計時'），set_number 以動作為單位連續編號
       const filledSets = sessionLoadState === 'ok' ? sessionRowsToPayload(sessionRows) : []
-      const autoSets = form.sets ?? (filledSets.length > 0 ? filledSets.length : null)
-      // 時長沒填、又是用記組畫面練的 → 用畫面開著的時間（10–180 分鐘才算，避免開著忘了關）
-      const sessionMinutes = sessionStartedAt && sessionDirty ? Math.round((Date.now() - sessionStartedAt) / 60000) : null
-      const autoDuration = form.duration ?? (sessionMinutes != null && sessionMinutes >= 10 && sessionMinutes <= 180 ? sessionMinutes : null)
+      // 組數只算正式組（熱身／計時不算）
+      const workingCount = workingSetsOnly(filledSets).length
+      const autoSets = fromSession
+        ? (workingCount > 0 ? workingCount : null)
+        : form.sets ?? (workingCount > 0 ? workingCount : null)
+      // F9：時長。學員在表單改過 → 用學員的；記組畫面 → round((現在 − 開始)/60000)，上限 240；
+      //     今天之前已存過較長的時長（補記）→ 不縮短
+      const manualDuration = durationEditedRef.current ? form.duration : null
+      let autoDuration: number | null
+      if (fromSession) {
+        const m = sessionDurationMinutes(sessionStartedAt, now, manualDuration)
+        autoDuration = manualDuration ?? (Math.max(m ?? 0, Number(todayTraining?.duration) || 0) || null)
+      } else {
+        // 快速打卡：表單填的優先；沒填又有動過記組畫面 → 畫面開著的時間（10–180 分鐘才算，避免開著忘了關）
+        const sessionMinutes = sessionStartedAt && sessionDirty ? Math.round((now - sessionStartedAt) / 60000) : null
+        autoDuration = form.duration ?? (sessionMinutes != null && sessionMinutes >= 10 && sessionMinutes <= 180 ? sessionMinutes : null)
+      }
+      // F10：主項＝is_main_lift 的正式組優先，否則 e1RM 最高的正式組（排除熱身／計時／RPE≤5 技術練習）
+      const picked = filledSets.length > 0 ? pickCompoundLift(sessionRows, sessionMeta) : null
 
       const response = await fetch('/api/training-logs', {
         method: 'POST',
@@ -396,10 +465,10 @@ export default function TrainingLog({ todayTraining, trainingLogs, wellness, cli
           duration: isRest ? null : autoDuration,
           sets: isRest ? null : autoSets,
           rpe: isRest ? null : (form.rpe || null),
-          compound_weight: isRest || isCardio ? null : (form.compound_weight || null),
-          compound_reps: isRest || isCardio ? null : (form.compound_reps || null),
+          compound_weight: isRest || isCardio ? null : picked ? picked.weight : (form.compound_weight || null),
+          compound_reps: isRest || isCardio ? null : picked ? picked.reps : (form.compound_reps || null),
           // 記下這個重量是哪個動作的，之後才比得出「同一個動作」的進步
-          compound_lift: isRest || isCardio ? null : (compoundLiftName || null),
+          compound_lift: isRest || isCardio ? null : picked ? picked.name : (compoundLiftName || null),
           note: (isCardio && cardioSubtype ? `[有氧:${cardioSubtype}] ` : '') + (form.note || '') || null
         })
       })
@@ -433,15 +502,28 @@ export default function TrainingLog({ todayTraining, trainingLogs, wellness, cli
       }
 
       onMutate()
-      // 存檔成功 → 清草稿、收起記組畫面
+      // 存檔成功 → 清草稿
       if (filledSets.length > 0 || sessionDirty) {
         clearSessionDraft(clientId, today)
         setSessionDirty(false)
-        setSessionOpen(false)
       }
 
-      // ── 提交後回饋：進步提示 ──
-      const tonnage = filledSets.reduce((sum, s) => sum + (s.weight || 0) * (s.reps || 0), 0)
+      // F8：從記組畫面存的 → 畫面內顯示總結（按「完成」才關），不另跳 toast
+      if (fromSession) {
+        setSessionSummary(buildSessionSummary(sessionRows, {
+          startedAt: sessionStartedAt,
+          now,
+          manualMinutes: autoDuration,
+          lastTypeRows,
+          records,
+        }))
+        if (result.recoveryWarning) setTimeout(() => showToast(result.recoveryWarning, 'error'), 500)
+        return
+      }
+      if (filledSets.length > 0 || sessionDirty) setSessionOpen(false)
+
+      // ── 提交後回饋：進步提示（只算正式組） ──
+      const tonnage = workingSetsOnly(filledSets).reduce((sum, s) => sum + (s.weight || 0) * (s.reps || 0), 0)
       const weekActiveDays = (trainingLogs || []).filter((l: any) => {
         const targetDate = new Date(today + 'T12:00:00')
         const dow = targetDate.getDay()
@@ -456,7 +538,7 @@ export default function TrainingLog({ todayTraining, trainingLogs, wellness, cli
       let progressMsg = ''
       if (tonnage > 0 && lastSameType) {
         // 取上次同類型的動作明細計算 tonnage
-        const prevTonnage = lastTypeRows.reduce((sum, s) => sum + (Number(s.weight) || 0) * (Number(s.reps) || 0), 0)
+        const prevTonnage = workingSetsOnly(lastTypeRows).reduce((sum, s) => sum + (Number(s.weight) || 0) * (Number(s.reps) || 0), 0)
         if (prevTonnage > 0) {
           const diff = tonnage - prevTonnage
           const pct = Math.round((diff / prevTonnage) * 100)
@@ -774,6 +856,16 @@ export default function TrainingLog({ todayTraining, trainingLogs, wellness, cli
           )
         })()}
 
+        {planGated ? (
+          <button
+            type="button"
+            onClick={() => setQuickFormOpen(true)}
+            className="w-full min-h-[44px] text-left text-sm font-medium text-primary-600"
+          >
+            沒照課表練？快速打卡 ›
+          </button>
+        ) : (<>
+
         {/* 訓練類型 */}
         <div>
           <p className="text-sm font-medium text-gray-700 mb-2">重訓</p>
@@ -870,7 +962,7 @@ export default function TrainingLog({ todayTraining, trainingLogs, wellness, cli
                 type="number"
                 inputMode="numeric"
                 value={form.duration ?? ''}
-                onChange={(e) => setForm(prev => ({ ...prev, duration: e.target.value ? Number(e.target.value) : null }))}
+                onChange={(e) => { durationEditedRef.current = true; setForm(prev => ({ ...prev, duration: e.target.value ? Number(e.target.value) : null })) }}
                 className="w-full px-4 py-3 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary-500"
                 placeholder="60"
                 min={1}
@@ -973,8 +1065,9 @@ export default function TrainingLog({ todayTraining, trainingLogs, wellness, cli
           </div>
         )}
 
-        {/* 逐組記錄：入口（記組畫面 ② 是全螢幕，存檔沿用下面同一個 handleSubmit 兩段寫入） */}
-        {(!simpleMode || showTrainingAdvanced) && !isRest && !isCardio && (
+        {/* 逐組記錄：入口（記組畫面 ② 是全螢幕，存檔沿用下面同一個 handleSubmit 兩段寫入）。
+            F12：有教練課表 → 入口只在上方課表卡（「開始訓練／接著記」），這裡不再放第二顆 */}
+        {!hasPlanCard && (!simpleMode || showTrainingAdvanced) && !isRest && !isCardio && (
           <div>
             {draftDone > 0 && !sessionOpen && (
               <p className="text-[13px] text-slate-600 mb-1.5">有一場還沒存的訓練（已勾 {draftDone} 組），點下面接著記。</p>
@@ -989,23 +1082,6 @@ export default function TrainingLog({ todayTraining, trainingLogs, wellness, cli
                 : '記錄每一組（重量／次數／RPE）'}
             </button>
           </div>
-        )}
-
-        {sessionOpen && (
-          <SessionLogger
-            title={sessionPlanDay ? splitDisplayLabel(sessionPlanDay.label) || '今天的訓練' : (form.training_type ? getTypeLabel(form.training_type) : '今天的訓練')}
-            rows={sessionRows}
-            onRowsChange={onSessionRowsChange}
-            meta={sessionMeta}
-            startedAt={sessionStartedAt}
-            loadState={sessionLoadState === 'idle' ? 'loading' : sessionLoadState}
-            onRetryLoad={() => setReloadSeq(n => n + 1)}
-            skeleton={sessionSkeleton}
-            bestE1rm={bestE1rm}
-            submitting={submitting}
-            onClose={() => setSessionOpen(false)}
-            onFinish={handleSubmit}
-          />
         )}
 
         {(!simpleMode || showTrainingAdvanced) && (
@@ -1032,7 +1108,7 @@ export default function TrainingLog({ todayTraining, trainingLogs, wellness, cli
         )}
 
         <button
-          onClick={handleSubmit}
+          onClick={() => handleSubmit()}
           disabled={submitting}
           className="w-full bg-primary-600 text-white py-3 rounded-xl font-medium hover:bg-primary-700 transition-colors disabled:opacity-50"
         >
@@ -1040,6 +1116,27 @@ export default function TrainingLog({ todayTraining, trainingLogs, wellness, cli
         </button>
 
         </>)}
+        </>)}
+
+        {sessionOpen && (
+          <SessionLogger
+            title={sessionPlanDay ? splitDisplayLabel(sessionPlanDay.label) || '今天的訓練' : (form.training_type ? getTypeLabel(form.training_type) : '今天的訓練')}
+            rows={sessionRows}
+            onRowsChange={onSessionRowsChange}
+            meta={sessionMeta}
+            startedAt={sessionStartedAt}
+            loadState={sessionLoadState === 'idle' ? 'loading' : sessionLoadState}
+            onRetryLoad={() => setReloadSeq(n => n + 1)}
+            skeleton={sessionSkeleton}
+            records={records}
+            onReplaceExercise={onReplaceExercise}
+            submitting={submitting}
+            onClose={() => setSessionOpen(false)}
+            onFinish={() => handleSubmit({ fromSession: true })}
+            summary={sessionSummary}
+            onSummaryDone={onSummaryDone}
+          />
+        )}
 
         {/* ===== 本週摘要 ===== */}
         <div className="pt-4 border-t border-gray-100">
