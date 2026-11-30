@@ -4,15 +4,16 @@ import { useEffect, useRef, useState } from 'react'
 import { MoreHorizontal } from 'lucide-react'
 import { scaleFood, isEstimatedUnit, type FoodUnit } from '@/lib/food-search'
 import {
-  loadCustomFoods, addCustomFood, removeCustomFood, matchCustomFoods,
-  CUSTOM_FOOD_NAME_MAX, type CustomFood,
+  fetchCustomFoods, createCustomFood, deleteCustomFood, matchCustomFoods,
+  CUSTOM_FOOD_NAME_MAX, type CustomFood, type CustomFoodInput,
 } from '@/lib/custom-foods'
 
 /**
  * ④ 記一餐裡的「搜尋食物」：打字 300ms 後打 /api/foods/search（伺服器讀靜態檔，不打外部 API），
  * 點一筆 → 選份量（有單位的先給「1 碗 160g」這類膠囊，一律可切「用克數」）→
  * 「加入這餐」把換算好的 P/C/F 交給父層加進三格。
- * 自訂食物：只存這支手機的 localStorage（lib/custom-foods.ts），搜尋時名稱包含比對、排最前面。
+ * 自訂食物：存在帳號（/api/custom-foods，見 lib/custom-foods.ts），開啟時 GET 一次（手機上的舊 localStorage 清單會先搬上去）；
+ * 搜尋時名稱包含比對、排最前面。
  */
 export interface FoodSearchResult {
   id: string
@@ -96,8 +97,19 @@ export default function FoodSearch({ onAdd, clientId = '' }: { onAdd: (item: Omi
   const [qty, setQty] = useState(1)
   // 查過的字串 → 結果（'error'＝這個字串查失敗，改字就會重查）
   const [cache, setCache] = useState<Record<string, FoodSearchResult[] | 'error'>>({})
-  const [customs, setCustoms] = useState<CustomFood[]>(() => loadCustomFoods(clientId))
+  const [customs, setCustoms] = useState<CustomFood[]>([])
   const [formOpen, setFormOpen] = useState(false)
+  const [customError, setCustomError] = useState<string | null>(null)
+
+  // 開啟時：搬家（若手機有舊清單）→ GET 帳號上的自訂食物；失敗就當沒有，不擋搜尋
+  useEffect(() => {
+    if (!clientId) return
+    let alive = true
+    fetchCustomFoods(clientId)
+      .then(list => { if (alive) setCustoms(list) })
+      .catch(() => {})
+    return () => { alive = false }
+  }, [clientId])
 
   const q = query.trim()
   const valid = q.length > 0 && q.length <= 30
@@ -166,9 +178,24 @@ export default function FoodSearch({ onAdd, clientId = '' }: { onAdd: (item: Omi
     setQty(1)
   }
 
-  const deleteCustom = (f: CustomFood) => {
+  const deleteCustom = async (f: CustomFood) => {
     if (!window.confirm(`刪除「${f.name}」？`)) return
-    setCustoms(removeCustomFood(clientId, f.id))
+    // 先從畫面拿掉；伺服器失敗就放回去
+    setCustoms(prev => prev.filter(x => x.id !== f.id))
+    try {
+      await deleteCustomFood(clientId, f.id)
+      setCustomError(null)
+    } catch {
+      setCustoms(prev => (prev.some(x => x.id === f.id) ? prev : [f, ...prev]))
+      setCustomError(`「${f.name}」沒刪成功，再試一次`)
+    }
+  }
+
+  const saveCustom = async (input: CustomFoodInput) => {
+    const food = await createCustomFood(clientId, input)
+    setCustoms(prev => [food, ...prev.filter(x => x.id !== food.id)])
+    setCustomError(null)
+    pick({ kind: 'custom', food })
   }
 
   // 長按自訂食物 → 刪除（放開前不觸發 click 選取）
@@ -176,7 +203,7 @@ export default function FoodSearch({ onAdd, clientId = '' }: { onAdd: (item: Omi
   const longPressed = useRef(false)
   const pressStart = (f: CustomFood) => {
     longPressed.current = false
-    pressTimer.current = window.setTimeout(() => { longPressed.current = true; deleteCustom(f) }, LONG_PRESS_MS)
+    pressTimer.current = window.setTimeout(() => { longPressed.current = true; void deleteCustom(f) }, LONG_PRESS_MS)
   }
   const pressEnd = () => {
     if (pressTimer.current != null) window.clearTimeout(pressTimer.current)
@@ -298,11 +325,7 @@ export default function FoodSearch({ onAdd, clientId = '' }: { onAdd: (item: Omi
         <CustomFoodForm
           initialName={q.slice(0, CUSTOM_FOOD_NAME_MAX)}
           onCancel={() => setFormOpen(false)}
-          onSave={input => {
-            const { food, list } = addCustomFood(clientId, input)
-            setCustoms(list)
-            pick({ kind: 'custom', food })
-          }}
+          onSave={saveCustom}
         />
       ) : q ? (
         <div className="mt-1" aria-live="polite">
@@ -310,6 +333,7 @@ export default function FoodSearch({ onAdd, clientId = '' }: { onAdd: (item: Omi
           {status === 'error' && <p className="text-[13px] text-text-3 py-2">搜尋失敗，請再試一次，或直接填下面三格</p>}
           {status === 'done' && results.length === 0 && myHits.length === 0 && <p className="text-[13px] text-text-3 py-2">找不到「{q}」，換個說法，或直接填下面三格</p>}
           {q.length > 30 && <p className="text-[13px] text-text-3 py-2">打短一點（30 字內）</p>}
+          {customError && <p role="alert" className="text-[13px] text-bad py-2">{customError}</p>}
           {(myHits.length > 0 || results.length > 0) && (
             <ul className="max-h-[240px] overflow-y-auto divide-y divide-slate-100 border border-slate-200 rounded-[14px]">
               {myHits.map(f => (
@@ -335,7 +359,7 @@ export default function FoodSearch({ onAdd, clientId = '' }: { onAdd: (item: Omi
                   <button
                     type="button"
                     aria-label={`刪除 ${f.name}`}
-                    onClick={() => deleteCustom(f)}
+                    onClick={() => void deleteCustom(f)}
                     className="w-11 shrink-0 inline-flex items-center justify-center text-text-3"
                   >
                     <MoreHorizontal size={18} aria-hidden="true" />
@@ -375,7 +399,7 @@ export default function FoodSearch({ onAdd, clientId = '' }: { onAdd: (item: Omi
 function CustomFoodForm({ initialName, onCancel, onSave }: {
   initialName: string
   onCancel: () => void
-  onSave: (input: { name: string; servingG: number | null; protein: number; carbs: number; fat: number; kcal: number | null }) => void
+  onSave: (input: CustomFoodInput) => Promise<void>
 }) {
   const [name, setName] = useState(initialName)
   const [basis, setBasis] = useState<'serving' | 'grams'>('serving')
@@ -384,6 +408,8 @@ function CustomFoodForm({ initialName, onCancel, onSave }: {
   const [c, setC] = useState('')
   const [f, setF] = useState('')
   const [kcal, setKcal] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
 
   const nm = name.trim()
   const sg = parseNum(servingG)
@@ -393,9 +419,16 @@ function CustomFoodForm({ initialName, onCancel, onSave }: {
     && (basis === 'serving' || (sg != null && sg > 0))
   const autoKcal = pv != null && cv != null && fv != null ? Math.round(pv * 4 + cv * 4 + fv * 9) : null
 
-  const save = () => {
-    if (!ok) return
-    onSave({ name: nm, servingG: basis === 'grams' ? sg : null, protein: r1(pv!), carbs: r1(cv!), fat: r1(fv!), kcal: kv })
+  const save = async () => {
+    if (!ok || saving) return
+    setSaving(true)
+    setError(null)
+    try {
+      await onSave({ name: nm, servingG: basis === 'grams' ? sg : null, protein: r1(pv!), carbs: r1(cv!), fat: r1(fv!), kcal: kv })
+    } catch {
+      setError('沒存進去，檢查一下網路再試一次')
+      setSaving(false)
+    }
   }
 
   const macro = (id: string, label: string, v: string, set: (s: string) => void) => (
@@ -435,9 +468,10 @@ function CustomFoodForm({ initialName, onCancel, onSave }: {
 
       <div className="flex gap-2 mt-3">
         <button type="button" onClick={onCancel} className="flex-1 h-11 rounded-xl bg-page text-[15px] font-semibold text-slate-700">取消</button>
-        <button type="button" onClick={save} disabled={!ok} className="flex-[2] h-11 rounded-xl bg-primary-600 text-white text-[15px] font-semibold disabled:opacity-50">存起來並選用</button>
+        <button type="button" onClick={save} disabled={!ok || saving} className="flex-[2] h-11 rounded-xl bg-primary-600 text-white text-[15px] font-semibold disabled:opacity-50">{saving ? '存檔中…' : '存起來並選用'}</button>
       </div>
-      <p className="text-xs text-text-3 mt-2">目前只存在這支手機，換手機不會帶過去</p>
+      {error && <p role="alert" className="text-[13px] text-bad mt-2">{error}</p>}
+      <p className="text-xs text-text-3 mt-2">存在你的帳號，換手機也找得到</p>
     </div>
   )
 }

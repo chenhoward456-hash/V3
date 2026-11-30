@@ -1,0 +1,133 @@
+/**
+ * 極簡的記憶體版 supabase-js（只支援 meal-entries／saved-meals／custom-foods 路由用到的鏈）：
+ * from().select/insert/update/delete + eq/in/order/limit + single/maybeSingle + await。
+ * failNext(table, op) 讓下一次該表的該操作回 error，用來測二步寫入的補償。
+ */
+
+type Row = Record<string, any>
+type Op = 'select' | 'insert' | 'update' | 'delete'
+
+let seq = 0
+const uid = () => `00000000-0000-4000-8000-${String(++seq).padStart(12, '0')}`
+
+export function createFakeDb() {
+  const tables: Record<string, Row[]> = {}
+  const failures: { table: string; op: Op }[] = []
+  const log: { table: string; op: Op; payload?: unknown; filters: [string, string, unknown][] }[] = []
+
+  const t = (name: string) => (tables[name] ??= [])
+
+  class Query implements PromiseLike<{ data: any; error: any; count?: number | null }> {
+    op: Op = 'select'
+    payload: any
+    filters: [string, string, unknown][] = []
+    cols: string | null = null
+    returnRows = false
+    countHead = false
+    orders: { col: string; asc: boolean }[] = []
+    limitN: number | null = null
+    mode: 'many' | 'single' | 'maybe' = 'many'
+    constructor(public table: string) {}
+
+    select(cols = '*', opts?: { count?: string; head?: boolean }) {
+      if (this.op === 'select') this.cols = cols
+      else { this.returnRows = true; this.cols = cols }
+      if (opts?.head) this.countHead = true
+      return this
+    }
+    insert(rows: Row | Row[]) { this.op = 'insert'; this.payload = rows; return this }
+    update(patch: Row) { this.op = 'update'; this.payload = patch; return this }
+    delete() { this.op = 'delete'; return this }
+    eq(col: string, v: unknown) { this.filters.push(['eq', col, v]); return this }
+    in(col: string, v: unknown[]) { this.filters.push(['in', col, v]); return this }
+    order(col: string, o?: { ascending?: boolean }) { this.orders.push({ col, asc: o?.ascending !== false }); return this }
+    limit(n: number) { this.limitN = n; return this }
+    single() { this.mode = 'single'; return this }
+    maybeSingle() { this.mode = 'maybe'; return this }
+
+    private match(r: Row) {
+      return this.filters.every(([k, col, v]) => {
+        if (k === 'eq') return r[col] === v
+        if (k === 'in') return (v as unknown[]).includes(r[col])
+        return true
+      })
+    }
+    private project(r: Row) {
+      if (!this.cols || this.cols.trim() === '*') return { ...r }
+      const out: Row = {}
+      for (const c of this.cols.split(',').map(s => s.trim()).filter(Boolean)) out[c] = r[c] ?? null
+      return out
+    }
+    private exec(): { data: any; error: any; count?: number | null } {
+      log.push({ table: this.table, op: this.op, payload: this.payload, filters: this.filters })
+      const fi = failures.findIndex(f => f.table === this.table && f.op === this.op)
+      if (fi >= 0) {
+        failures.splice(fi, 1)
+        return { data: null, error: { message: `forced ${this.op} failure on ${this.table}` } }
+      }
+      const rows = t(this.table)
+      let result: Row[]
+      if (this.op === 'insert') {
+        const list = Array.isArray(this.payload) ? this.payload : [this.payload]
+        result = list.map((r: Row) => ({ id: uid(), created_at: new Date(Date.now() + seq).toISOString(), ...r }))
+        rows.push(...result)
+        if (!this.returnRows) return { data: null, error: null }
+      } else if (this.op === 'update') {
+        result = rows.filter(r => this.match(r))
+        for (const r of result) Object.assign(r, this.payload)
+        if (!this.returnRows) return { data: null, error: null }
+      } else if (this.op === 'delete') {
+        result = rows.filter(r => this.match(r))
+        tables[this.table] = rows.filter(r => !this.match(r))
+        if (!this.returnRows) return { data: null, error: null }
+      } else {
+        result = rows.filter(r => this.match(r))
+        if (this.countHead) return { data: null, error: null, count: result.length }
+      }
+      if (this.orders.length) {
+        result = [...result].sort((a, b) => {
+          for (const o of this.orders) {
+            if (a[o.col] === b[o.col]) continue
+            return (a[o.col] < b[o.col] ? -1 : 1) * (o.asc ? 1 : -1)
+          }
+          return 0
+        })
+      }
+      if (this.limitN != null) result = result.slice(0, this.limitN)
+      const data = result.map(r => this.project(r))
+      if (this.mode === 'single') {
+        return data.length === 1 ? { data: data[0], error: null } : { data: null, error: { message: 'not single' } }
+      }
+      if (this.mode === 'maybe') return { data: data[0] ?? null, error: null }
+      return { data, error: null }
+    }
+    then<A = any, B = never>(ok?: ((v: any) => A | PromiseLike<A>) | null, bad?: ((e: any) => B | PromiseLike<B>) | null) {
+      return Promise.resolve(this.exec()).then(ok, bad)
+    }
+  }
+
+  return {
+    tables,
+    log,
+    from: (name: string) => new Query(name),
+    failNext: (table: string, op: Op) => { failures.push({ table, op }) },
+    reset() {
+      for (const k of Object.keys(tables)) delete tables[k]
+      failures.length = 0
+      log.length = 0
+    },
+    rows: (name: string) => t(name),
+  }
+}
+
+export const db = createFakeDb()
+
+/** 兩個學員：A（自己）、B（別人）；C 停用、D 過期 */
+export function seedClients() {
+  db.rows('clients').push(
+    { id: 'client-a', unique_code: 'code-a', is_active: true, expires_at: null },
+    { id: 'client-b', unique_code: 'code-b', is_active: true, expires_at: null },
+    { id: 'client-c', unique_code: 'code-c', is_active: false, expires_at: null },
+    { id: 'client-d', unique_code: 'code-d', is_active: true, expires_at: '2020-01-01T00:00:00Z' },
+  )
+}
