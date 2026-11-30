@@ -16,6 +16,7 @@ import {
   buildSessionSummary,
   sessionStats,
   metaForReplacement,
+  exerciseSessionPr,
 } from '@/lib/workout-session'
 
 // 第五輪走查 N1–N4＋換動作備註
@@ -175,5 +176,33 @@ describe('換動作保留原動作教練備註', () => {
     const m2 = metaForReplacement(m1, '彈力帶面拉')
     expect(m2).toMatchObject({ replacedFrom: '面拉', replacedNote: '肘高過肩' })
     expect(metaForReplacement({ rx: '', rpe: null, note: null }, 'X').replacedNote).toBeNull()
+  })
+})
+
+describe('exerciseSessionPr：收起卡「· PR」與總結「這次的 PR」同一把尺', () => {
+  const plan = [{ name: '槓鈴划船', sets: '2', reps: '8' }]
+  const base = rowsFromPlan(plan, null, [], {})
+  const rec = { bestE1rm: 80 * (1 + 8 / 30), maxWeight: 80 }
+
+  it('e1RM 破紀錄 → by e1rm；跟 buildSessionSummary.prs 一致', () => {
+    const rows = doneAll(base, '槓鈴划船').map((r, i) => ({ ...r, weight: i === 0 ? 85 : 80, reps: 8 }))
+    const pr = exerciseSessionPr(rows, '槓鈴划船', rec)
+    expect(pr).toEqual({ name: '槓鈴划船', weight: 85, reps: 8, by: 'e1rm' })
+    const s = buildSessionSummary(rows, { startedAt: null, now: 0, lastTypeRows: [], records: { 槓鈴划船: rec } })
+    expect(s.prs).toEqual([pr])
+  })
+
+  it('e1RM 沒破、但重量破紀錄 → by weight', () => {
+    const rows = doneAll(base, '槓鈴划船').map((r, i) => ({ ...r, weight: i === 0 ? 82.5 : 80, reps: i === 0 ? 2 : 8 }))
+    expect(exerciseSessionPr(rows, '槓鈴划船', rec)).toMatchObject({ by: 'weight', weight: 82.5 })
+  })
+
+  it('沒破、第一次做（沒紀錄）、沒勾、熱身組 → null', () => {
+    const same = doneAll(base, '槓鈴划船').map(r => ({ ...r, weight: 80, reps: 8 }))
+    expect(exerciseSessionPr(same, '槓鈴划船', rec)).toBeNull()
+    expect(exerciseSessionPr(same.map(r => ({ ...r, weight: 100 })), '槓鈴划船', undefined)).toBeNull()
+    expect(exerciseSessionPr(base.map(r => ({ ...r, weight: 100, reps: 8 })), '槓鈴划船', rec)).toBeNull()
+    const warm = addWarmupSet(same, '槓鈴划船').map(r => (r.kind === 'warmup' ? { ...r, weight: 120, reps: 8, done: true } : r))
+    expect(exerciseSessionPr(warm, '槓鈴划船', rec)).toBeNull()
   })
 })
