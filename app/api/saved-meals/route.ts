@@ -8,6 +8,7 @@ import { validateMealItems } from '@/lib/meal-items'
  * 常用餐 saved_meals（學員端）：把一餐的品項存起來，下次在「記一餐」一鍵帶入。
  * items：[{ name, grams, protein_g, carb_g, fat_g, kcal }]（驗證同 meal-entries）。
  * 每人最多 20 組（GET 也只回 20 組，新的在前）。RLS 開、無 policy → service role。
+ * POST 同名（trim 後完全相同）＝更新那一組的 items，回 { replaced: true }（不算新增、不受 20 組上限擋）。
  */
 
 const supabaseAdmin = createServiceSupabase()
@@ -73,6 +74,28 @@ export async function POST(request: NextRequest) {
     if (found.response) return found.response
     const { client } = found
 
+    // 同一人同名（trim 後完全相同）→ 更新那一筆的 items，不再多存一組（之前會出現兩個「QA早餐」）。
+    // 舊資料若已經有好幾筆同名，更新最新的那一筆。
+    const { data: same, error: sameError } = await supabaseAdmin
+      .from('saved_meals')
+      .select('id, created_at')
+      .eq('client_id', client.id)
+      .eq('name', name)
+      .order('created_at', { ascending: false })
+      .limit(1)
+    if (sameError) return createErrorResponse('查詢常用餐失敗', 500)
+    if (same && same.length > 0) {
+      const { data, error } = await supabaseAdmin
+        .from('saved_meals')
+        .update({ items: v.items })
+        .eq('client_id', client.id)
+        .eq('id', (same[0] as { id: string }).id)
+        .select(COLS)
+        .single()
+      if (error || !data) return createErrorResponse('更新常用餐失敗', 500)
+      return createSuccessResponse({ meal: data, replaced: true })
+    }
+
     const { count, error: countError } = await supabaseAdmin
       .from('saved_meals')
       .select('id', { count: 'exact', head: true })
@@ -86,7 +109,7 @@ export async function POST(request: NextRequest) {
       .select(COLS)
       .single()
     if (error || !data) return createErrorResponse('存常用餐失敗', 500)
-    return createSuccessResponse({ meal: data })
+    return createSuccessResponse({ meal: data, replaced: false })
   } catch {
     return createErrorResponse('伺服器錯誤', 500)
   }

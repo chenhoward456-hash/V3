@@ -39,8 +39,10 @@ interface QuickActionsProps {
   todayMainLift?: string | null
   /** 今天已記的訓練類型（null = 還沒記）。有記但還沒填主項重量時，重新整理後仍能補填 */
   todayTrainingType?: string | null
-  /** 今天已記的主項重量 */
+  /** 今天已記的主項重量（首頁不再用它決定要不要問重量，見 QuickTrainingInline；保留給呼叫端相容） */
   todayCompoundWeight?: number | null
+  /** 今天已記的組數（training_logs.sets；記錄器存檔會寫）；今天有記就顯示「今天已記錄 · N 組」 */
+  todayLoggedSets?: number | null
   /** 那個主項上一次幾公斤（當 placeholder 參考） */
   lastMainLiftWeight?: number | null
   /** 記主項重量（寫進 training_logs.compound_weight + compound_lift） */
@@ -193,23 +195,24 @@ function QuickWellnessInline({
  * ⚠️ 選完不要直接消失：舊版點完 return null，要記重量得「進訓練分頁 → 展開明細 → 填一整張表」，
  * 成本高過當下回饋 → 實際結果是連系統設計者自己都從 2026-06 起停記強度（compound_weight/RPE 全 NULL，
  * PR 停在 4 月），備賽 4 個月無法回答「掉了多少肌力」。
- * 改成選完就地問一格主項重量：一個數字，帶上次幾公斤當參考。要記細項仍可進訓練分頁。 */
+ * 改成選完就地問一格主項重量：一個數字，帶上次幾公斤當參考。要記細項仍可進訓練分頁。
+ *
+ * ⚠️ 2026-11-30：只在「這次剛點了分化」時問。今天已經有訓練紀錄（例：用記錄器記完、存檔回首頁）
+ * 就不要再問「主項 xxx kg 記／跳過」——學員剛記完一整份課表，又被問一次像是沒存到。
+ * 改成顯示「今天已記錄 · N 組」。 */
 function QuickTrainingInline({
-  onSubmit, mainLift, lastWeight, onWeight, loggedType, loggedWeight,
+  onSubmit, mainLift, lastWeight, onWeight, loggedType, loggedSets,
 }: {
   onSubmit: (t: string) => Promise<boolean>
   mainLift?: string | null
   lastWeight?: number | null
   onWeight?: (w: number) => Promise<boolean>
   loggedType?: string | null
-  loggedWeight?: number | null
+  loggedSets?: number | null
 }) {
   const [busy, setBusy] = useState(false)
   const [done, setDone] = useState(false)
-  // 今天已經記了分化、但主項重量還空著 → 直接進「補一格重量」那態（重新整理後也還在）
-  const needsWeight = !!loggedType && loggedType !== 'rest' && loggedType !== 'cardio'
-    && loggedWeight == null && !!mainLift && !!onWeight
-  const [picked, setPicked] = useState<string | null>(needsWeight ? loggedType! : null)
+  const [picked, setPicked] = useState<string | null>(null)
   const [val, setVal] = useState('')
   const [saved, setSaved] = useState<number | null>(null)
   const tap = async (t: string) => {
@@ -225,11 +228,6 @@ function QuickTrainingInline({
     setBusy(true); const ok = await onWeight!(w); setBusy(false)
     if (ok) setSaved(w)
   }
-
-  // 今天記過而且重量也有了 → 這張卡沒事做，收起來
-  if (loggedType && loggedWeight != null && !picked) return null
-  // 有氧/休息日記過了也不用問重量
-  if (loggedType && !needsWeight && !picked) return null
 
   if (picked && !done) {
     return (
@@ -273,6 +271,18 @@ function QuickTrainingInline({
     )
   }
 
+  // 今天已經有訓練紀錄 → 不問重量，顯示記了什麼（記完不要整行消失，同體重／感受）
+  if (loggedType) {
+    const n = loggedSets != null && loggedSets > 0 ? loggedSets : null
+    return (
+      <div className="flex items-center gap-2 mb-3 bg-primary-50 border border-primary-100 rounded-xl px-3 py-2.5">
+        <span className="text-sm text-gray-700 font-medium tabular-nums">
+          今天已記錄{n != null ? ` · ${n} 組` : loggedType === 'rest' ? ' · 休息' : ''}
+        </span>
+        <Check className="w-4 h-4 text-emerald-500 ml-auto shrink-0" />
+      </div>
+    )
+  }
   if (done) return null
   const chip = 'px-3 py-1.5 rounded-lg text-sm font-semibold bg-white border border-slate-300 text-slate-700 hover:bg-primary-50 hover:border-primary-300 disabled:opacity-40 transition-colors'
   return (
@@ -288,7 +298,7 @@ function QuickTrainingInline({
   )
 }
 
-export default function QuickActions({ enabledSections, onNavigate, topSummary, showQuickWeight, onQuickWeight, todayWeight, showQuickNutrition, onQuickNutrition, showQuickSupplements, onQuickSupplements, showQuickWellness, onQuickWellness, todayEnergyLevel, showQuickTraining, onQuickTraining, todayMainLift, lastMainLiftWeight, onQuickCompoundWeight, todayTrainingType, todayCompoundWeight, bonusSlot, bonusDefaultOpen }: QuickActionsProps) {
+export default function QuickActions({ enabledSections, onNavigate, topSummary, showQuickWeight, onQuickWeight, todayWeight, showQuickNutrition, onQuickNutrition, showQuickSupplements, onQuickSupplements, showQuickWellness, onQuickWellness, todayEnergyLevel, showQuickTraining, onQuickTraining, todayMainLift, lastMainLiftWeight, onQuickCompoundWeight, todayTrainingType, todayLoggedSets, bonusSlot, bonusDefaultOpen }: QuickActionsProps) {
   if (enabledSections.length === 0 && !bonusSlot) return null
 
   const hasWeight = !!(showQuickWeight && onQuickWeight)
@@ -336,7 +346,7 @@ export default function QuickActions({ enabledSections, onNavigate, topSummary, 
                 lastWeight={lastMainLiftWeight}
                 onWeight={onQuickCompoundWeight}
                 loggedType={todayTrainingType}
-                loggedWeight={todayCompoundWeight}
+                loggedSets={todayLoggedSets}
               />
             )}
 

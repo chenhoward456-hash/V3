@@ -63,6 +63,42 @@ describe('/api/saved-meals', () => {
     expect((await saved.POST(req('/api/saved-meals', 'POST', { clientId: 'code-a', name: 'ok', items: ITEMS }))).status).toBe(409)
   })
 
+  it('D8b 同一人同名（trim 後相同）→ 更新那一筆的 items、回 replaced:true，不多一筆；別人同名不影響；不同名照常新增', async () => {
+    const first = await (await saved.POST(req('/api/saved-meals', 'POST', { clientId: 'code-a', name: '早餐', items: ITEMS }))).json()
+    expect(first.data.replaced).toBe(false)
+    db.rows('saved_meals').push({ id: 'b-same', client_id: 'client-b', name: '早餐', items: ITEMS })
+
+    const NEW_ITEMS = [{ name: '燕麥', grams: 40, protein_g: 5.4, carb_g: 26.8, fat_g: 2.8, kcal: 154 }]
+    const res = await saved.POST(req('/api/saved-meals', 'POST', { clientId: 'code-a', name: '  早餐 ', items: NEW_ITEMS }))
+    expect(res.status).toBe(200)
+    const { data } = await res.json()
+    expect(data.replaced).toBe(true)
+    expect(data.meal).toMatchObject({ id: first.data.meal.id, name: '早餐', items: NEW_ITEMS })
+    const mine = db.rows('saved_meals').filter(r => r.client_id === 'client-a')
+    expect(mine).toHaveLength(1)
+    expect(mine[0].items).toEqual(NEW_ITEMS)
+    expect(db.rows('saved_meals').find(r => r.id === 'b-same')!.items).toEqual(ITEMS)
+
+    const other = await (await saved.POST(req('/api/saved-meals', 'POST', { clientId: 'code-a', name: '早餐2', items: ITEMS }))).json()
+    expect(other.data.replaced).toBe(false)
+    expect(db.rows('saved_meals').filter(r => r.client_id === 'client-a')).toHaveLength(2)
+  })
+
+  it('D8b 已經有兩筆同名（舊資料）→ 更新最新那筆；已滿 20 組時同名仍可更新（不算新增）', async () => {
+    db.rows('saved_meals').push(
+      { id: 'old', client_id: 'client-a', name: 'QA早餐', items: ITEMS, created_at: '2026-11-01T00:00:00Z' },
+      { id: 'new', client_id: 'client-a', name: 'QA早餐', items: ITEMS, created_at: '2026-11-20T00:00:00Z' },
+    )
+    for (let i = 0; i < 18; i++) db.rows('saved_meals').push({ id: `f${i}`, client_id: 'client-a', name: `f${i}`, items: ITEMS, created_at: '2026-10-01T00:00:00Z' })
+    const NEW_ITEMS = [ITEMS[0]]
+    const res = await saved.POST(req('/api/saved-meals', 'POST', { clientId: 'code-a', name: 'QA早餐', items: NEW_ITEMS }))
+    expect(res.status).toBe(200)
+    expect((await res.json()).data.replaced).toBe(true)
+    expect(db.rows('saved_meals').find(r => r.id === 'new')!.items).toEqual(NEW_ITEMS)
+    expect(db.rows('saved_meals').find(r => r.id === 'old')!.items).toEqual(ITEMS)
+    expect(db.rows('saved_meals').filter(r => r.client_id === 'client-a')).toHaveLength(20)
+  })
+
   it('DELETE 只能刪自己的', async () => {
     db.rows('saved_meals').push(
       { id: 'mine', client_id: 'client-a', name: 'A', items: ITEMS },

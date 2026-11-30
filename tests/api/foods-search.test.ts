@@ -23,7 +23,7 @@ describe('GET /api/foods/search', () => {
     })
     // 精簡欄位；常用名置頂的才多 commonLabel、有份量單位的才多 units
     for (const f of json.foods) {
-      expect(Object.keys(f).filter(k => k !== 'commonLabel' && k !== 'units').sort()).toEqual(['carbs', 'fat', 'id', 'kcal', 'name', 'needsReview', 'protein'])
+      expect(Object.keys(f).filter(k => k !== 'commonLabel' && k !== 'units' && k !== 'estimated').sort()).toEqual(['carbs', 'fat', 'id', 'kcal', 'name', 'needsReview', 'protein'])
     }
     expect(json.foods.filter((f: { commonLabel?: string }) => f.commonLabel).length).toBeGreaterThan(0)
   })
@@ -53,6 +53,31 @@ describe('GET /api/foods/search', () => {
       expect(res.status).toBe(200)
       expect(await res.json()).toEqual({ foods: [] })
     }
+  })
+
+  it('D11 常見外食：「蛋餅」「便當」「乳清」「飯糰」搜得到，排在食藥署結果前面，帶 estimated 與「常見外食估算」單位', async () => {
+    const egg = (await (await GET(req('蛋餅'))).json()).foods
+    expect(egg.slice(0, 3).map((f: any) => f.name).sort()).toEqual(['原味蛋餅', '起司蛋餅', '鮪魚蛋餅'].sort())
+    expect(egg[0]).toMatchObject({ estimated: true, needsReview: false })
+    expect(egg[0].units).toEqual([{ label: '1 份', g: expect.any(Number), src: '常見外食估算' }])
+
+    const bento = (await (await GET(req('便當'))).json()).foods.map((f: any) => f.name)
+    for (const n of ['雞腿便當', '排骨便當', '控肉便當', '三寶飯']) expect(bento).toContain(n)
+
+    const whey = (await (await GET(req('乳清'))).json()).foods[0]
+    expect(whey).toMatchObject({ name: '乳清蛋白', estimated: true })
+    expect(whey.units[0]).toMatchObject({ label: '1 匙', g: 30 })
+    // 1 匙 30g ≈ P24 C3 F1.5
+    expect(Math.round((whey.protein * 30) / 100)).toBe(24)
+
+    // 飯糰：食藥署本身有「糯米飯糰」（也完全相符、名字較短排前面），御飯糰要在結果裡
+    const riceball = (await (await GET(req('飯糰'))).json()).foods
+    expect(riceball.slice(0, 3)).toEqual(expect.arrayContaining([expect.objectContaining({ name: '御飯糰（鮪魚）', estimated: true })]))
+    expect((await (await GET(req('雞腿便當'))).json()).foods[0]).toMatchObject({ name: '雞腿便當', estimated: true })
+
+    // 食藥署品項不帶 estimated
+    const rice = (await (await GET(req('白飯'))).json()).foods[0]
+    expect(rice).not.toHaveProperty('estimated')
   })
 
   it('不打任何外部請求', async () => {

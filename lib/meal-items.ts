@@ -66,6 +66,34 @@ export function validateMealItems(raw: unknown): { items: MealItem[] } | { error
 
 export interface MealTotals { protein: number; carbs: number; fat: number; kcal: number }
 
+/** ISO 時間落在台北時區的哪一天（YYYY-MM-DD）；格式錯回 null */
+export function taipeiDateOf(iso: string): string | null {
+  if (typeof iso !== 'string' || iso.length > 40) return null
+  const t = Date.parse(iso)
+  if (Number.isNaN(t)) return null
+  return new Date(t).toLocaleDateString('sv-SE', { timeZone: 'Asia/Taipei' })
+}
+
+/** 「2026-11-30」＋「07:45」（台北）→ ISO；格式錯回 null */
+export function taipeiIso(date: string, hhmm: string): string | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(hhmm)) return null
+  const t = Date.parse(`${date}T${hhmm}:00+08:00`)
+  return Number.isNaN(t) ? null : new Date(t).toISOString()
+}
+
+/** 這餐吃的時間（台北）落在哪個餐別：<10:30 早餐、<14:30 午餐、<17:00 點心、<21:00 晚餐、其他宵夜 */
+export function mealNameByTime(iso: string): string {
+  const t = Date.parse(iso)
+  if (Number.isNaN(t)) return '常用餐'
+  const [h, m] = new Date(t).toLocaleTimeString('en-GB', { timeZone: 'Asia/Taipei', hour: '2-digit', minute: '2-digit', hour12: false }).split(':').map(Number)
+  const mins = (h % 24) * 60 + m
+  if (mins < 10 * 60 + 30) return '早餐'
+  if (mins < 14 * 60 + 30) return '午餐'
+  if (mins < 17 * 60) return '點心'
+  if (mins < 21 * 60) return '晚餐'
+  return '宵夜'
+}
+
 /** 一餐（或任何一組品項）的合計，四捨五入到 0.01 */
 export function sumMealItems(items: readonly { protein_g: unknown; carb_g: unknown; fat_g: unknown; kcal: unknown }[]): MealTotals {
   const n = (v: unknown) => (v == null ? 0 : Number(v) || 0)
