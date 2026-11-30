@@ -31,6 +31,7 @@ import {
   restSecondsFor,
   bestWorkingSet,
   isPrSet,
+  exerciseSessionPr,
   formatRecordLine,
   formatWeightReps,
   formatElapsed,
@@ -353,7 +354,38 @@ export default function SessionLogger({
     }
   }
 
-  const hasPr = (name: string) => rows.some(r => r.exercise_name === name && isPrSet(r, records[name]?.bestE1rm))
+  // 跟總結「這次的 PR」同一個判斷
+  const hasPr = (name: string) => exerciseSessionPr(rows, name, records[name]) != null
+
+  // 「⋯」選單（展開卡與收起的未完成卡共用）
+  const renderExerciseMenu = (name: string, doneLive: number, posClass: string) => (
+    <>
+      <button type="button" aria-label="關閉選單" className="fixed inset-0 z-10 cursor-default" onClick={() => setMenuFor(null)} />
+      <div role="menu" aria-label={`${name} 選單`} className={`absolute ${posClass} z-20 w-44 bg-white border border-slate-200 rounded-xl shadow-[0_8px_24px_rgba(14,26,34,0.14)] py-1`}>
+        <button
+          type="button"
+          role="menuitem"
+          // 換動作要輸入框 → 展開那張卡
+          onClick={() => { setMenuFor(null); setOpenName(name); setReplacing({ from: name, to: '' }) }}
+          className="w-full text-left px-3.5 min-h-[44px] text-[15px] text-slate-900"
+        >
+          換動作
+        </button>
+        <button
+          type="button"
+          role="menuitem"
+          onClick={() => {
+            setMenuFor(null)
+            onRowsChange(skipExercise(rows, name))
+            if (activeName === name) setOpenName(null)
+          }}
+          className="w-full text-left px-3.5 min-h-[44px] text-[15px] text-slate-900"
+        >
+          略過{doneLive > 0 ? '剩下的組' : '這個動作'}
+        </button>
+      </div>
+    </>
+  )
 
   const progressPct = stats.progressTotal > 0 ? Math.round((stats.progressDone / stats.progressTotal) * 100) : 0
   const canSave = loadState === 'ok' && stats.progressDone > 0 && !submitting
@@ -487,9 +519,14 @@ export default function SessionLogger({
                       <span className="block text-[15px] font-semibold text-slate-900 truncate">{name}</span>
                       <span className="block text-[13px] text-text-3 tabular-nums">
                         {formatCollapsedLine(rows, name, { timed: isTimed, best: bestStr })}
+                        {hasPr(name) && (
+                          <>
+                            {' · '}
+                            <span className="bg-primary-600 text-white text-[11px] font-bold tracking-wider px-1.5 py-px rounded-md align-[1px]">PR</span>
+                          </>
+                        )}
                       </span>
                     </span>
-                    {hasPr(name) && <span className="ml-auto bg-primary-600 text-white text-xs font-bold tracking-wider px-2 py-0.5 rounded-md">PR</span>}
                   </button>
                 )
               }
@@ -498,19 +535,31 @@ export default function SessionLogger({
               const partial = isTimed
                 ? (doneLive > 0 ? `${doneLive}/${live.length} 組` : null)
                 : (cnt.workDone > 0 || cnt.warmupDone > 0 ? `${cnt.workDone}/${cnt.workTotal} 組` : null)
+              const collapsedMenuOpen = menuFor === name
               return (
-                <button
-                  key={name}
-                  type="button"
-                  onClick={() => setOpenName(name)}
-                  className="w-full text-left bg-white border border-slate-200 rounded-2xl px-3.5 py-3 flex items-center gap-2.5 text-slate-600"
-                >
-                  <span className="w-6 h-6 rounded-[7px] bg-primary-50 text-primary-700 text-xs font-bold flex items-center justify-center shrink-0 tabular-nums">{exIdx + 1}</span>
-                  <span className="font-semibold text-slate-900 min-w-0 truncate">{name}</span>
-                  <span className="ml-auto text-[13px] shrink-0 tabular-nums">
-                    {partial ?? (m?.timed || m?.rx || `${isTimed ? live.length : cnt.workTotal} 組`)}
-                  </span>
-                </button>
+                <div key={name} className="relative bg-white border border-slate-200 rounded-2xl flex items-center text-slate-600">
+                  <button
+                    type="button"
+                    onClick={() => setOpenName(name)}
+                    className="flex-1 min-w-0 text-left pl-3.5 pr-1 py-3 flex items-center gap-2.5"
+                  >
+                    <span className="w-6 h-6 rounded-[7px] bg-primary-50 text-primary-700 text-xs font-bold flex items-center justify-center shrink-0 tabular-nums">{exIdx + 1}</span>
+                    <span className="font-semibold text-slate-900 min-w-0 truncate">{name}</span>
+                    <span className="ml-auto text-[13px] shrink-0 tabular-nums">
+                      {partial ?? (m?.timed || m?.rx || `${isTimed ? live.length : cnt.workTotal} 組`)}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={e => { e.stopPropagation(); setMenuFor(collapsedMenuOpen ? null : name) }}
+                    aria-label={`${name}：更多（略過／換動作）`}
+                    aria-expanded={collapsedMenuOpen}
+                    className="w-10 h-10 mr-1.5 shrink-0 rounded-[10px] inline-flex items-center justify-center text-slate-600 active:bg-page"
+                  >
+                    <MoreHorizontal size={20} aria-hidden="true" />
+                  </button>
+                  {collapsedMenuOpen && renderExerciseMenu(name, doneLive, 'right-2 top-full mt-1')}
+                </div>
               )
             }
 
@@ -536,29 +585,7 @@ export default function SessionLogger({
                     </button>
                   </span>
                 </div>
-                {menuOpen && (
-                  <>
-                    <button type="button" aria-label="關閉選單" className="fixed inset-0 z-10 cursor-default" onClick={() => setMenuFor(null)} />
-                    <div role="menu" aria-label={`${name} 選單`} className="absolute right-3 top-12 z-20 w-44 bg-white border border-slate-200 rounded-xl shadow-[0_8px_24px_rgba(14,26,34,0.14)] py-1">
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={() => { setMenuFor(null); setReplacing({ from: name, to: '' }) }}
-                        className="w-full text-left px-3.5 min-h-[44px] text-[15px] text-slate-900"
-                      >
-                        換動作
-                      </button>
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={() => { setMenuFor(null); onRowsChange(skipExercise(rows, name)); setOpenName(null) }}
-                        className="w-full text-left px-3.5 min-h-[44px] text-[15px] text-slate-900"
-                      >
-                        略過{doneLive > 0 ? '剩下的組' : '這個動作'}
-                      </button>
-                    </div>
-                  </>
-                )}
+                {menuOpen && renderExerciseMenu(name, doneLive, 'right-3 top-12')}
                 {(recordLine || m?.replacedFrom) && (
                   <p className="text-[13px] text-text-3 tabular-nums mt-0.5">
                     {[m?.replacedFrom ? `換自 ${m.replacedFrom}` : null, recordLine].filter(Boolean).join(' · ')}

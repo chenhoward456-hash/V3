@@ -791,6 +791,32 @@ export function previousSessionTonnage(
   return sum
 }
 
+/**
+ * 這次這個動作有沒有破紀錄（總結「這次的 PR」與收起卡「· PR」共用同一把尺）：
+ * 勾完的正式組裡最好那組 e1RM 破歷史最佳 → by e1rm；否則最重那組破歷史最重 → by weight。
+ * 第一次做（沒紀錄）不算 PR。
+ */
+export function exerciseSessionPr(
+  rows: SessionSetRow[],
+  name: string,
+  rec: Pick<ExerciseRecord, 'maxWeight' | 'bestE1rm'> | null | undefined
+): SessionSummary['prs'][number] | null {
+  if (!rec) return null
+  const work = rows.filter(r => r.exercise_name === name && r.done && !r.skipped && setKindOf(r) === 'work')
+  let best: SessionSetRow | null = null
+  for (const r of work) best = betterSet(best, r)
+  if (!best) return null
+  const e = e1rm(best.weight, best.reps)
+  const top = work.reduce<SessionSetRow | null>((m, r) => ((r.weight ?? 0) > (m?.weight ?? 0) ? r : m), null)
+  if (e != null && rec.bestE1rm != null && e > rec.bestE1rm + 0.01) {
+    return { name, weight: best.weight, reps: best.reps, by: 'e1rm' }
+  }
+  if (top && rec.maxWeight != null && (top.weight ?? 0) > rec.maxWeight) {
+    return { name, weight: top.weight, reps: top.reps, by: 'weight' }
+  }
+  return null
+}
+
 /** F8：存完的總結畫面（全部只算正式組；計時動作只列「完成」） */
 export function buildSessionSummary(
   rows: SessionSetRow[],
@@ -824,15 +850,8 @@ export function buildSessionSummary(
     for (const r of work) best = betterSet(best, r)
     if (!best) continue
     bestSets.push({ name, weight: best.weight, reps: best.reps, sets: work.length, timed: false })
-    const rec = opts.records[name]
-    if (!rec) continue // 第一次做：沒得比，不算 PR
-    const e = e1rm(best.weight, best.reps)
-    const top = work.reduce<SessionSetRow | null>((m, r) => ((r.weight ?? 0) > (m?.weight ?? 0) ? r : m), null)
-    if (e != null && rec.bestE1rm != null && e > rec.bestE1rm + 0.01) {
-      prs.push({ name, weight: best.weight, reps: best.reps, by: 'e1rm' })
-    } else if (top && rec.maxWeight != null && (top.weight ?? 0) > rec.maxWeight) {
-      prs.push({ name, weight: top.weight, reps: top.reps, by: 'weight' })
-    }
+    const pr = exerciseSessionPr(rows, name, opts.records[name])
+    if (pr) prs.push(pr)
   }
   return {
     minutes: sessionDurationMinutes(opts.startedAt, opts.now, opts.manualMinutes),
