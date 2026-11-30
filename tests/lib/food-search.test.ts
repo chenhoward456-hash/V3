@@ -13,7 +13,79 @@ import {
   scaleFood,
   type FoodItem,
   type ExerciseItem,
+  unitPriority,
+  defaultUnitIndex,
+  stepQty,
 } from '@/lib/food-search'
+import { EATOUT_FOODS, EATOUT_UNITS, EATOUT_SRC } from '@/data/libraries/food-eatout'
+
+describe('D4 預設份量單位（最像一餐一份的優先）', () => {
+  it('份／碗／杯／顆／個／片／根／條 ＞ 其他 ＞ 湯匙／茶匙／小匙／大匙；括號說明不算', () => {
+    for (const l of ['1 份', '1 碗', '半碗', '1 杯', '1 顆', '1 個', '1 片', '1 根', '1 條', '1 份（3 湯匙）', '1 小碗', '1 大杯']) expect(unitPriority(l), l).toBe(0)
+    for (const l of ['1 匙', '1 盒', '1 包']) expect(unitPriority(l), l).toBe(1)
+    for (const l of ['1 湯匙', '1 茶匙', '1 小匙', '1 大匙']) expect(unitPriority(l), l).toBe(2)
+  })
+
+  it('即食燕麥 [1 湯匙 7g, 1 份（3 湯匙）20g] → 預設 1 份；同級照原順序；沒有單位 → null', () => {
+    expect(defaultUnitIndex([{ label: '1 湯匙' }, { label: '1 份（3 湯匙）' }])).toBe(1)
+    expect(defaultUnitIndex([{ label: '1 碗' }, { label: '半碗' }])).toBe(0)
+    expect(defaultUnitIndex([{ label: '1 湯匙' }, { label: '1 盒' }])).toBe(1)
+    expect(defaultUnitIndex([{ label: '1 湯匙' }])).toBe(0)
+    expect(defaultUnitIndex([])).toBeNull()
+  })
+
+  it('food-units.json 裡食藥署的即食燕麥（A0810101）預設不再是 1 湯匙', () => {
+    const u = UNITS['A0810101']
+    expect(u[0].label).toBe('1 湯匙')
+    expect(u[defaultUnitIndex(u)!].label).toBe('1 份（3 湯匙）')
+  })
+})
+
+describe('D5 數量 ±', () => {
+  it('≥1 一次 1；1 往下＝0.5；0.5 往上＝1；最小 0.5', () => {
+    expect(stepQty(1, 1)).toBe(2)
+    expect(stepQty(2, 1)).toBe(3)
+    expect(stepQty(0.5, 1)).toBe(1)
+    expect(stepQty(3, -1)).toBe(2)
+    expect(stepQty(1, -1)).toBe(0.5)
+    expect(stepQty(0.5, -1)).toBe(0.5)
+    expect(stepQty(1.5, -1)).toBe(1) // 舊資料的 1.5 往下回整數
+  })
+})
+
+describe('D11 常見外食（估算）', () => {
+  it('15 筆、id 不跟食藥署撞、每筆都有一個「常見外食估算」單位；kcal＝P4C4F9（不會被標待確認）', () => {
+    expect(EATOUT_FOODS).toHaveLength(15)
+    const tfdaIds = new Set(FOODS.map(x => x.id))
+    for (const e of EATOUT_FOODS) {
+      expect(tfdaIds.has(e.id), e.id).toBe(false)
+      expect(e.estimated).toBe(true)
+      expect(e.needsReview).toBe(false)
+      expect(EATOUT_UNITS[e.id]).toHaveLength(1)
+      expect(EATOUT_UNITS[e.id][0].src).toBe(EATOUT_SRC)
+      expect(isEstimatedUnit(EATOUT_UNITS[e.id][0])).toBe(true)
+      expect(e.kcal!).toBeCloseTo(e.protein! * 4 + e.carbs! * 4 + e.fat! * 9, 0)
+    }
+  })
+
+  it('一份換算回來接近原本估的數字：原味蛋餅 1 份 130g、乳清 1 匙 30g ≈ P24 C3 F1.5', () => {
+    const egg = EATOUT_FOODS.find(x => x.name === '原味蛋餅')!
+    expect(EATOUT_UNITS[egg.id][0]).toMatchObject({ label: '1 份', g: 130 })
+    const whey = EATOUT_FOODS.find(x => x.name === '乳清蛋白')!
+    const s = scaleFood(whey, 30)
+    expect(s.protein).toBeCloseTo(24, 0)
+    expect(s.carbs).toBeCloseTo(3, 0)
+    expect(s.fat).toBeCloseTo(1.5, 0)
+  })
+
+  it('搜尋（合併食藥署）：蛋餅／便當／乳清 第一筆是常見外食；飯糰在前 3 筆（食藥署「糯米飯糰」也完全相符）', () => {
+    const all = [...FOODS, ...EATOUT_FOODS]
+    for (const q of ['蛋餅', '便當', '乳清']) {
+      expect(searchFoods(all, q, undefined, COMMON)[0].estimated, q).toBe(true)
+    }
+    expect(searchFoods(all, '飯糰', undefined, COMMON).slice(0, 3).some(x => x.name === '御飯糰（鮪魚）')).toBe(true)
+  })
+})
 
 const FOODS = foodsData as unknown as FoodItem[]
 const EXERCISES = exercisesData as unknown as ExerciseItem[]

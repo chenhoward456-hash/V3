@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import { needsProfessionalReferral, REFERRAL_NOTICE, toReferenceRange, type HealthScreening } from '@/lib/health-screening'
+import QuickLogMeal, { type DayTotals } from './nutrition/QuickLogMeal'
 
 interface IntakeRow {
   calories?: number | null
@@ -68,10 +69,8 @@ export default function TodayNutritionIntake({
   const [saving, setSaving] = useState(false)
   const [savedFlash, setSavedFlash] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
-  const [showMeal, setShowMeal] = useState(false)
   // 簡化模式下拉桿預設收起來；學員想調細項自己展開
   const [showSliders, setShowSliders] = useState(false)
-  const [meal, setMeal] = useState({ carbs: '', protein: '', fat: '' })
 
   // intake 變了（SWR 重新抓 / 換日）→ 同步本地
   useEffect(() => {
@@ -147,46 +146,21 @@ export default function TodayNutritionIntake({
     commitSet(next)
   }, [eaten, commitSet, proteinTarget, carbsTarget, fatTarget])
 
-  // + 記一餐 → add 累加（伺服器端在現有值上加，跟 LINE 記餐同路徑）
-  const submitMeal = useCallback(async () => {
-    const c = parseFloat(meal.carbs) || 0
-    const p = parseFloat(meal.protein) || 0
-    const f = parseFloat(meal.fat) || 0
-    if (c === 0 && p === 0 && f === 0) return
-    const kcal = round(p * 4 + c * 4 + f * 9)
-    setSaving(true)
-    try {
-      const res = await fetch('/api/nutrition-logs', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          clientId: clientCode,
-          date,
-          mode: 'add',
-          protein_grams: round(p),
-          carbs_grams: round(c),
-          fat_grams: round(f),
-          calories: kcal,
-        }),
-      })
-      if (!res.ok) throw new Error()
-      // 樂觀更新本地（跟拖進度條同手感）：不等 SWR 回抓，記完立刻看到累加後的值
-      setEaten(prev => ({
-        protein_grams: prev.protein_grams + p,
-        carbs_grams: prev.carbs_grams + c,
-        fat_grams: prev.fat_grams + f,
-        calories: prev.calories + kcal,
-      }))
-      setMeal({ carbs: '', protein: '', fat: '' })
-      setShowMeal(false)
-      flashSaved()
-      onMutate?.()
-    } catch {
-      /* 靜默失敗，值不動 */
-    } finally {
-      setSaving(false)
-    }
-  }, [meal, clientCode, date, flashSaved, onMutate])
+  // ＋ 記一餐 → 跟計畫→飲食頁同一個 LogMealSheet（POST /api/meal-entries：明細進「今天記了」＋伺服器加總數）。
+  // ⚠️ 2026-11-30：原本這裡是三格數字＋PATCH add，只加總數、不寫明細 → 到飲食頁全變成「其他（未逐筆記錄）」。
+  // 記完用伺服器回的當天總數樂觀更新（跟拖進度條同手感），再 onMutate 讓 SWR 回抓。
+  const onMealLogged = useCallback((t: DayTotals) => {
+    setEaten({
+      protein_grams: Number(t.protein_grams ?? 0) || 0,
+      carbs_grams: Number(t.carbs_grams ?? 0) || 0,
+      fat_grams: Number(t.fat_grams ?? 0) || 0,
+      calories: t.calories != null
+        ? Number(t.calories) || 0
+        : round((Number(t.protein_grams) || 0) * 4 + (Number(t.carbs_grams) || 0) * 4 + (Number(t.fat_grams) || 0) * 9),
+    })
+    setSaveError(null)
+    flashSaved()
+  }, [flashSaved])
 
   const rows: { key: MacroKey; label: string; target: number | null | undefined; unit: string }[] = [
     { key: 'protein_grams', label: '蛋白質', target: proteinTarget, unit: 'g' },
@@ -383,51 +357,18 @@ export default function TodayNutritionIntake({
         </div>
       )}
 
-      {/* ＋記一餐 */}
+      {/* ＋記一餐：開 LogMealSheet（同計畫→飲食頁），不再是三格數字表單 */}
       <div className="mt-3 pt-4 border-t border-slate-100">
-        {!showMeal ? (
-          <button
-            onClick={() => setShowMeal(true)}
-            className="w-full py-2.5 rounded-xl text-sm font-semibold bg-slate-50 border border-slate-200 text-slate-700 hover:bg-primary-50 hover:border-primary-300 transition-colors"
-          >
-            ＋ 記一餐
-          </button>
-        ) : (
-          <div className="space-y-2.5">
-            <div className="grid grid-cols-3 gap-2">
-              {([['carbs', '碳水'], ['protein', '蛋白'], ['fat', '脂肪']] as const).map(([k, l]) => (
-                <label key={k} className="block">
-                  <span className="text-[11px] text-slate-500">{l} (g)</span>
-                  <input
-                    type="number"
-                    inputMode="decimal"
-                    step="1"
-                    value={meal[k]}
-                    onChange={e => setMeal(prev => ({ ...prev, [k]: e.target.value }))}
-                    placeholder="0"
-                    className="mt-0.5 w-full px-2.5 py-2 bg-white border border-slate-300 rounded-lg text-base font-semibold text-gray-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-primary-400"
-                    autoComplete="off"
-                  />
-                </label>
-              ))}
-            </div>
-            <div className="flex gap-2">
-              <button
-                onClick={() => { setShowMeal(false); setMeal({ carbs: '', protein: '', fat: '' }) }}
-                className="flex-1 py-2 rounded-lg text-sm font-medium bg-white border border-slate-300 text-slate-600 hover:bg-slate-50 transition-colors"
-              >
-                取消
-              </button>
-              <button
-                onClick={submitMeal}
-                disabled={saving}
-                className="flex-1 py-2 rounded-lg text-sm font-bold bg-primary-600 text-white hover:bg-primary-700 disabled:opacity-40 transition-colors"
-              >
-                {saving ? '…' : '加上去'}
-              </button>
-            </div>
-          </div>
-        )}
+        <QuickLogMeal
+          clientId={clientCode}
+          date={date}
+          eaten={{ protein: eaten.protein_grams, carbs: eaten.carbs_grams, fat: eaten.fat_grams, calories: eaten.calories }}
+          target={{ protein: proteinTarget ?? null, carbs: carbsTarget ?? null, fat: fatTarget ?? null, calories: caloriesTarget ?? null }}
+          simpleMode={simpleMode}
+          onLogged={onMealLogged}
+          onMutate={onMutate}
+          className="w-full py-2.5 rounded-xl text-sm font-semibold bg-slate-50 border border-slate-200 text-slate-700 hover:bg-primary-50 hover:border-primary-300 transition-colors disabled:opacity-50"
+        />
       </div>
     </div>
   )

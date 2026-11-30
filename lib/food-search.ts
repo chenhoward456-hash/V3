@@ -19,6 +19,8 @@ export interface FoodItem {
   carbs: number | null
   fat: number | null
   needsReview?: boolean
+  /** 常見外食（data/libraries/food-eatout.ts，V3 估算，不是食藥署資料）→ 介面標「估算」 */
+  estimated?: boolean
 }
 
 /** 常用名對照一組：label＝日常名、terms＝觸發詞、ids＝食藥署 source_id（依序置頂） */
@@ -36,8 +38,38 @@ export interface FoodUnit {
   src: string
 }
 
-/** src 是 V3 自己估的（介面標「約」） */
-export const isEstimatedUnit = (u: Pick<FoodUnit, 'src'>) => u.src.startsWith('V3 估計')
+/** src 是 V3 自己估的（介面標「約」）：V3 估計／常見外食估算 */
+export const isEstimatedUnit = (u: Pick<FoodUnit, 'src'>) => u.src.startsWith('V3 估計') || u.src.startsWith('常見外食估算')
+
+// 選食物時預設哪個單位：最像「一餐一份」的優先（即食燕麥原本預設「1 湯匙 7g」，一般人一餐 40g）。
+// 括號裡的說明不算（「1 份（3 湯匙）」看「1 份」）。
+const MEAL_UNIT_RE = /[份碗杯顆個片根條]/
+const SPOON_UNIT_RE = /(湯匙|茶匙|小匙|大匙)/
+
+/** 0＝份／碗／杯／顆／個／片／根／條、1＝其他、2＝湯匙／茶匙／小匙／大匙 */
+export function unitPriority(label: string): number {
+  const head = label.replace(/[（(].*$/, '')
+  if (SPOON_UNIT_RE.test(head)) return 2
+  if (MEAL_UNIT_RE.test(head)) return 0
+  return 1
+}
+
+/** 預設選第幾個單位；沒有單位回 null。同一級照原本順序 */
+export function defaultUnitIndex(units: readonly Pick<FoodUnit, 'label'>[]): number | null {
+  if (units.length === 0) return null
+  let best = 0
+  for (let i = 1; i < units.length; i++) {
+    if (unitPriority(units[i].label) < unitPriority(units[best].label)) best = i
+  }
+  return best
+}
+
+/** 數量 ＋／−：≥1 一次 1；1 往下＝0.5、0.5 往上＝1；最小 0.5 */
+export function stepQty(q: number, dir: 1 | -1): number {
+  if (dir === 1) return q < 1 ? 1 : Math.round((q + 1) * 10) / 10
+  if (q > 1) return Math.max(1, Math.round((q - 1) * 10) / 10)
+  return 0.5
+}
 
 /** 搜尋結果：被常用名置頂的會帶 commonLabel（日常名） */
 export type FoodHit = FoodItem & { commonLabel?: string }

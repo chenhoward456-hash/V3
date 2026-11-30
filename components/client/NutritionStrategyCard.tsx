@@ -18,6 +18,25 @@ interface NutritionStrategyCardProps {
   }
   labMacroModifiers?: Array<{ nutrient: string; direction: string; reason: string; percentage?: number }> | null
   weeklyAdjustmentCount?: number
+  /**
+   * 今天的熱量目標（＝上面飲食主卡「目標 X」，碳循環／Peak Week 已套用）。
+   * 跟 calories_target 不一樣時，這行改寫成「每日基準 X（訓練日碳水較高，今天目標 Y）」，
+   * 不然學員看到上面 2,525、下面 2370 會以為是錯的（2026-11-30）。
+   */
+  todayCalories?: number | null
+  isTrainingDay?: boolean
+  /** Peak Week 當日計畫（理由改講 Peak Week） */
+  isPeak?: boolean
+}
+
+/** 「每日熱量目標」那一行：今天目標跟基準不同就講清楚為什麼 */
+export function caloriesLine(
+  base: number, todayCalories: number | null | undefined, isTrainingDay: boolean | undefined, protein: number | null, isPeak = false,
+): string {
+  const p = protein ? `（蛋白質 ${protein}g）` : ''
+  if (todayCalories == null || Math.round(todayCalories) === Math.round(base)) return `每日熱量目標 ${base} kcal${p}`
+  const why = isPeak ? '照 Peak Week 當日計畫' : isTrainingDay ? '訓練日碳水較高' : '休息日碳水較低'
+  return `每日基準 ${base} kcal（${why}，今天目標 ${Math.round(todayCalories).toLocaleString()}）${protein ? ` · 蛋白質 ${protein}g` : ''}`
 }
 
 const GOAL_LABELS: Record<string, string> = {
@@ -31,6 +50,9 @@ export default function NutritionStrategyCard({
   client,
   labMacroModifiers,
   weeklyAdjustmentCount = 0,
+  todayCalories,
+  isTrainingDay,
+  isPeak,
 }: NutritionStrategyCardProps) {
   const [showDetails, setShowDetails] = useState(false)
 
@@ -100,11 +122,7 @@ export default function NutritionStrategyCard({
   }
 
   if (client.calories_target) {
-    const parts = [`每日熱量目標 ${client.calories_target} kcal`]
-    if (client.protein_target) {
-      parts[0] += `（蛋白質 ${client.protein_target}g）`
-    }
-    strategies.push({ key: 'calories', text: parts[0] })
+    strategies.push({ key: 'calories', text: caloriesLine(client.calories_target, todayCalories, isTrainingDay, client.protein_target, isPeak) })
   }
 
   if (weeklyAdjustmentCount > 0) {

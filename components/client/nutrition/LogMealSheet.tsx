@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
 import { kcalOf } from '@/lib/nutrition-day-targets'
-import FoodSearch, { type AddedFood } from './FoodSearch'
+import FoodSearch, { type AddedFood, type FoodEditRequest, type FoodEditState } from './FoodSearch'
 
 /**
  * ④ 記一餐（底部彈出）：三個數字欄＋−/+＋快速鍵，即時「這餐 X kcal · 記完還剩 Y」。
@@ -16,6 +16,10 @@ import FoodSearch, { type AddedFood } from './FoodSearch'
  *   所以送出的品項合計＝畫面「這餐」的 P/C/F。
  * 「沒算克數」→ 粗估整天（沿用 NutritionLog 的 ROUGH_ESTIMATES），仍走 PATCH mode:'set'。
  * 「常用」chip（saved_meals）：點一下把那餐的品項帶進這餐（可再改），長按或「管理」可刪。
+ * 已加的品項 chip：點本體＝用原本的單位／數量重新打開選份量卡改，「加入這餐」取代那一項；× 刪除。
+ * 打開時不 autofocus 任何數字欄（手機鍵盤會蓋住搜尋框和常用餐，2026-11-30）。
+ * 底部「時間：現在 · 改」：改了就帶 eatenTime（HH:MM，父層換成那天的時間），伺服器同一天才採用。
+ * kcal 一律四捨五入到整數＋千分位（上面主卡也是整數，兩邊才對得起來）。
  */
 
 export const ROUGH_ESTIMATES: { key: string; label: string; multiplier: number }[] = [
@@ -44,6 +48,8 @@ export interface MealSubmit {
   carbs: number
   fat: number
   calories: number
+  /** 學員改了時間才有（HH:MM，台北）；沒有＝現在 */
+  eatenTime?: string
 }
 
 export interface SavedMeal {
@@ -81,6 +87,25 @@ const ROWS: { key: Macro; label: string; quick: [number, number]; step: number }
 ]
 
 const r1 = (n: number) => Math.round(n * 10) / 10
+/** kcal 顯示：整數＋千分位 */
+export const fmtKcal = (n: number) => Math.round(n).toLocaleString()
+const pad2 = (n: number) => String(n).padStart(2, '0')
+const nowHHMM = () => { const d = new Date(); return `${pad2(d.getHours())}:${pad2(d.getMinutes())}` }
+
+/** 沒有 edit 的品項（常用餐帶進來的）→ 當成「這一份」：有克數就用克數改、沒有就用份數改 */
+function editStateOf(a: SheetFood): FoodEditState {
+  if (a.edit) return a.edit
+  const servingG = a.grams != null && a.grams > 0 ? a.grams : null
+  return {
+    picked: {
+      kind: 'item',
+      food: { id: a.key, name: a.name, servingG, protein: a.protein, carbs: a.carbs, fat: a.fat, kcal: kcalOf(a.protein, a.carbs, a.fat), createdAt: 0 },
+    },
+    unitIdx: servingG ? null : 0,
+    qty: 1,
+    grams: servingG ? String(servingG) : '100',
+  }
+}
 
 /** 「白飯 1 碗（160g）」／「雞胸肉 120g」／「蛋白棒 1 份」 */
 const addedLabel = (a: AddedFood) =>
@@ -92,10 +117,14 @@ export default function LogMealSheet({ onClose, eaten, target, onSubmitMeal, onS
   const [saving, setSaving] = useState(false)
   const [added, setAdded] = useState<SheetFood[]>([])
   const addedSeq = useRef(0)
-  const firstRef = useRef<HTMLInputElement>(null)
+  const [editReq, setEditReq] = useState<FoodEditRequest | null>(null)
+  /** null＝現在；改了＝HH:MM */
+  const [eatenTime, setEatenTime] = useState<string | null>(null)
   const [saved, setSaved] = useState<SavedMeal[]>([])
   const [manageSaved, setManageSaved] = useState(false)
   const [savedError, setSavedError] = useState<string | null>(null)
+  /** 正在確認刪除的常用餐 id（就地確認，不用 window.confirm） */
+  const [confirmSavedId, setConfirmSavedId] = useState<string | null>(null)
 
   // 常用餐：打開 sheet 時抓一次；沒有就不顯示那排
   useEffect(() => {
@@ -117,12 +146,10 @@ export default function LogMealSheet({ onClose, eaten, target, onSubmitMeal, onS
     document.body.style.overflow = 'hidden'
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
     window.addEventListener('keydown', onKey)
-    // 打開就把游標放在第一格，手機直接跳數字鍵盤
-    const t = window.setTimeout(() => firstRef.current?.focus(), 50)
+    // ⚠️ 不要 autofocus 數字欄：手機鍵盤一跳出來就蓋住搜尋框和常用餐（2026-11-30 實測 390 寬）
     return () => {
       document.body.style.overflow = prev
       window.removeEventListener('keydown', onKey)
-      window.clearTimeout(t)
     }
   }, [onClose])
 
@@ -142,11 +169,20 @@ export default function LogMealSheet({ onClose, eaten, target, onSubmitMeal, onS
       }
       return next
     })
-  const addFood = (item: Omit<SheetFood, 'key'>) => {
-    addedSeq.current += 1
-    setAdded(prev => [...prev, { ...item, key: `f${addedSeq.current}` }])
-    shiftVals(item, 1)
+  // replaceKey 有值＝改數量：取代那一項（三格扣掉舊的、加上新的），不重複加
+  const addFood = (item: Omit<SheetFood, 'key'>, replaceKey?: string) => {
+    const old = replaceKey ? added.find(a => a.key === replaceKey) : undefined
+    if (old) {
+      setAdded(prev => prev.map(a => (a.key === old.key ? { ...item, key: old.key, ...(old.from ? { from: old.from } : {}) } : a)))
+      shiftVals({ protein: item.protein - old.protein, carbs: item.carbs - old.carbs, fat: item.fat - old.fat }, 1)
+    } else {
+      addedSeq.current += 1
+      setAdded(prev => [...prev, { ...item, key: `f${addedSeq.current}` }])
+      shiftVals(item, 1)
+    }
+    setEditReq(null)
   }
+  const editFood = (a: SheetFood) => setEditReq({ key: a.key, state: editStateOf(a) })
   // 常用餐 → 每個品項當一樣食物加進這餐（可再移除／改三格）
   const addSaved = (m: SavedMeal) => {
     const foods: SheetFood[] = m.items.map(it => {
@@ -164,8 +200,11 @@ export default function LogMealSheet({ onClose, eaten, target, onSubmitMeal, onS
     setAdded(prev => [...prev, ...foods])
     shiftVals(foods.reduce((s, f) => ({ protein: s.protein + f.protein, carbs: s.carbs + f.carbs, fat: s.fat + f.fat }), { protein: 0, carbs: 0, fat: 0 }), 1)
   }
+  // 刪除常用餐：先在常用那排底下就地確認（E4：不用 window.confirm——系統框寫著網址，看起來像錯誤訊息；同 D9）
+  const askDeleteSaved = (m: SavedMeal) => { if (clientId) setConfirmSavedId(m.id) }
   const deleteSaved = async (m: SavedMeal) => {
-    if (!clientId || !window.confirm(`刪除常用「${m.name}」？`)) return
+    setConfirmSavedId(null)
+    if (!clientId) return
     setSaved(prev => prev.filter(x => x.id !== m.id))
     try {
       const res = await fetch('/api/saved-meals', {
@@ -184,7 +223,7 @@ export default function LogMealSheet({ onClose, eaten, target, onSubmitMeal, onS
   const longPressed = useRef(false)
   const pressStart = (m: SavedMeal) => {
     longPressed.current = false
-    pressTimer.current = window.setTimeout(() => { longPressed.current = true; void deleteSaved(m) }, LONG_PRESS_MS)
+    pressTimer.current = window.setTimeout(() => { longPressed.current = true; askDeleteSaved(m) }, LONG_PRESS_MS)
   }
   const pressEnd = () => {
     if (pressTimer.current != null) window.clearTimeout(pressTimer.current)
@@ -252,6 +291,7 @@ export default function LogMealSheet({ onClose, eaten, target, onSubmitMeal, onS
       items: buildItems(),
       source,
       protein: r1(meal.protein), carbs: r1(meal.carbs), fat: r1(meal.fat), calories: mealKcal,
+      ...(eatenTime ? { eatenTime } : {}),
     })
     setSaving(false)
     if (ok) onClose()
@@ -290,7 +330,7 @@ export default function LogMealSheet({ onClose, eaten, target, onSubmitMeal, onS
                 <div className="mb-2">
                   <div className="flex items-center justify-between">
                     <span className="text-[13px] font-medium text-text-3">常用</span>
-                    <button type="button" onClick={() => setManageSaved(v => !v)} className="min-h-[36px] px-1 text-[13px] font-medium text-primary-600">
+                    <button type="button" onClick={() => { setManageSaved(v => !v); setConfirmSavedId(null) }} className="min-h-[36px] px-1 text-[13px] font-medium text-primary-600">
                       {manageSaved ? '完成' : '管理'}
                     </button>
                   </div>
@@ -300,8 +340,9 @@ export default function LogMealSheet({ onClose, eaten, target, onSubmitMeal, onS
                         key={m.id}
                         type="button"
                         aria-label={`刪除常用 ${m.name}`}
-                        onClick={() => void deleteSaved(m)}
-                        className="shrink-0 inline-flex items-center gap-1 h-9 pl-3 pr-2 rounded-full border border-slate-200 bg-white text-[13px] font-semibold text-slate-700 whitespace-nowrap"
+                        aria-pressed={confirmSavedId === m.id}
+                        onClick={() => askDeleteSaved(m)}
+                        className={`shrink-0 inline-flex items-center gap-1 h-9 pl-3 pr-2 rounded-full border bg-white text-[13px] font-semibold text-slate-700 whitespace-nowrap ${confirmSavedId === m.id ? 'border-primary-600 ring-1 ring-primary-600' : 'border-slate-200'}`}
                       >
                         {m.name}<X size={14} aria-hidden="true" className="text-text-3" />
                       </button>
@@ -315,21 +356,43 @@ export default function LogMealSheet({ onClose, eaten, target, onSubmitMeal, onS
                         onPointerLeave={pressEnd}
                         onPointerCancel={pressEnd}
                         onContextMenu={e => e.preventDefault()}
-                        className="shrink-0 h-9 px-3 rounded-full bg-primary-50 text-primary-700 text-[13px] font-semibold whitespace-nowrap select-none"
+                        className={`shrink-0 h-9 px-3 rounded-full bg-primary-50 text-primary-700 text-[13px] font-semibold whitespace-nowrap select-none ${confirmSavedId === m.id ? 'ring-1 ring-primary-600' : ''}`}
                       >
                         {m.name}
                       </button>
                     ))}
                   </div>
+                  {(() => {
+                    const m = confirmSavedId ? saved.find(x => x.id === confirmSavedId) : undefined
+                    if (!m) return null
+                    return (
+                      <div role="group" aria-label={`確定刪除常用 ${m.name}`} className="flex items-center gap-1.5 mt-1">
+                        <span className="flex-1 min-w-0 truncate text-sm font-semibold text-slate-900">確定刪除「{m.name}」？</span>
+                        <button type="button" onClick={() => setConfirmSavedId(null)} className="h-10 px-3 text-sm font-medium text-slate-600 shrink-0">取消</button>
+                        <button
+                          type="button"
+                          onClick={() => void deleteSaved(m)}
+                          className="h-10 px-4 rounded-[10px] bg-bad text-white text-sm font-semibold shrink-0"
+                        >刪除</button>
+                      </div>
+                    )
+                  })()}
                   {savedError && <p role="alert" className="text-[13px] text-bad">{savedError}</p>}
                 </div>
               )}
-              <FoodSearch onAdd={addFood} clientId={clientId} />
+              <FoodSearch onAdd={addFood} clientId={clientId} editRequest={editReq} />
               {added.length > 0 && (
                 <ul aria-label="這餐已加的食物" className="mb-1 flex flex-wrap gap-1.5">
                   {added.map(a => (
-                    <li key={a.key} className="inline-flex items-center gap-1 pl-2.5 rounded-lg bg-page text-[13px] text-slate-700 tabular-nums max-w-full">
-                      <span className="truncate">{addedLabel(a)}</span>
+                    <li key={a.key} className={`inline-flex items-center gap-1 rounded-lg bg-page text-[13px] text-slate-700 tabular-nums max-w-full ${editReq?.key === a.key ? 'ring-2 ring-primary-600' : ''}`}>
+                      <button
+                        type="button"
+                        onClick={() => editFood(a)}
+                        aria-label={`改 ${addedLabel(a)}`}
+                        className="min-w-0 min-h-[36px] pl-2.5 text-left truncate"
+                      >
+                        {addedLabel(a)}
+                      </button>
                       <button
                         type="button"
                         onClick={() => removeFood(a.key)}
@@ -356,7 +419,6 @@ export default function LogMealSheet({ onClose, eaten, target, onSubmitMeal, onS
                     <div className="flex-1 min-w-0 relative">
                       <input
                         id={`meal-${row.key}`}
-                        ref={i === 0 ? firstRef : undefined}
                         type="text"
                         inputMode="decimal"
                         enterKeyHint={i < rows.length - 1 ? 'next' : 'done'}
@@ -379,11 +441,11 @@ export default function LogMealSheet({ onClose, eaten, target, onSubmitMeal, onS
 
               <div className="my-3.5 bg-page rounded-[14px] px-3.5 py-3" aria-live="polite">
                 <div className="flex justify-between text-sm text-slate-600 tabular-nums">
-                  <span>這餐 <b className="text-lg font-extrabold text-slate-900">{mealKcal.toLocaleString()}</b> kcal</span>
+                  <span>這餐 <b className="text-lg font-extrabold text-slate-900">{fmtKcal(mealKcal)}</b> kcal</span>
                   {remainingAfter != null && (
-                    remainingAfter >= 0
-                      ? <span>記完還剩 <b className="text-lg font-extrabold text-slate-900">{remainingAfter.toLocaleString()}</b> kcal</span>
-                      : <span className="text-bad">記完超過 <b className="text-lg font-extrabold">{(-remainingAfter).toLocaleString()}</b> kcal</span>
+                    Math.round(remainingAfter) >= 0
+                      ? <span>記完還剩 <b className="text-lg font-extrabold text-slate-900">{fmtKcal(remainingAfter)}</b> kcal</span>
+                      : <span className="text-bad">記完超過 <b className="text-lg font-extrabold">{fmtKcal(-remainingAfter)}</b> kcal</span>
                   )}
                 </div>
                 {target.calories != null && (
@@ -393,9 +455,9 @@ export default function LogMealSheet({ onClose, eaten, target, onSubmitMeal, onS
                       <i className="block h-full bg-primary-600" style={{ width: pct(mealKcal) }} />
                     </div>
                     <div className="flex gap-3 text-[13px] text-text-3 tabular-nums mb-1">
-                      <span>■ 之前 {Math.round(eaten.calories).toLocaleString()}</span>
-                      <span className="text-primary-600">■ 這餐 {mealKcal.toLocaleString()}</span>
-                      {remainingAfter != null && remainingAfter > 0 && <span>□ 剩 {remainingAfter.toLocaleString()}</span>}
+                      <span>■ 之前 {fmtKcal(eaten.calories)}</span>
+                      <span className="text-primary-600">■ 這餐 {fmtKcal(mealKcal)}</span>
+                      {remainingAfter != null && Math.round(remainingAfter) > 0 && <span>□ 剩 {fmtKcal(remainingAfter)}</span>}
                     </div>
                   </>
                 )}
@@ -417,6 +479,28 @@ export default function LogMealSheet({ onClose, eaten, target, onSubmitMeal, onS
                   或移除一樣食物。
                 </p>
               )}
+              {/* 時間：預設現在；補記早餐時可以改（伺服器只接受同一天） */}
+              <div className="flex items-center gap-2 mb-2 min-h-[36px] text-[13px] text-text-3 tabular-nums">
+                {eatenTime == null ? (
+                  <>
+                    <span>時間：現在</span>
+                    <span aria-hidden="true">·</span>
+                    <button type="button" onClick={() => setEatenTime(nowHHMM())} aria-label="改這餐的時間" className="font-semibold text-primary-600 min-h-[36px]">改</button>
+                  </>
+                ) : (
+                  <>
+                    <label htmlFor="meal-time">時間</label>
+                    <input
+                      id="meal-time"
+                      type="time"
+                      value={eatenTime}
+                      onChange={e => setEatenTime(e.target.value || null)}
+                      className="h-9 px-2 rounded-[10px] border border-slate-200 text-[15px] text-slate-900 focus:outline-none focus:border-primary-600"
+                    />
+                    <button type="button" onClick={() => setEatenTime(null)} className="font-semibold text-primary-600 min-h-[36px]">用現在</button>
+                  </>
+                )}
+              </div>
               <button
                 type="button"
                 onClick={submit}
@@ -447,7 +531,7 @@ export default function LogMealSheet({ onClose, eaten, target, onSubmitMeal, onS
                   >
                     {est.label}
                     <span className="block text-xs font-normal text-text-3 tabular-nums">
-                      約 {target.calories != null ? Math.round(target.calories * est.multiplier).toLocaleString() : '—'} kcal
+                      約 {target.calories != null ? fmtKcal(target.calories * est.multiplier) : '—'} kcal
                     </span>
                   </button>
                 ))}

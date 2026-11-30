@@ -4,6 +4,7 @@ import { render, screen, fireEvent, waitFor, within } from '@testing-library/rea
 import '@testing-library/jest-dom/vitest'
 import NutritionToday from '@/components/client/nutrition/NutritionToday'
 import { resolveDayTargets } from '@/lib/nutrition-day-targets'
+import { mealNameByTime } from '@/lib/meal-items'
 
 // A1 「今天記了」清單＋「其他（未逐筆記錄）」差額列、刪除／存成常用；
 // A2 常用 chip；LogMealSheet 送出 payload 合計＝畫面（手動調整列／三格比食物少）；A3 自訂食物搬家只發生一次
@@ -36,6 +37,12 @@ type Server = {
   saved: any[]
   deleteTotals?: any
   customPostOk?: boolean
+  savedReplaced?: boolean
+  /** DELETE clearOther 的回應 */
+  clearStatus?: number
+  clearTotals?: any
+  /** GET 延後回應（測骨架卡） */
+  holdGet?: Promise<void>
 }
 let server: Server
 
@@ -47,15 +54,29 @@ function installFetch() {
     const ok = (data: unknown) => ({ ok: true, status: 200, json: async () => ({ success: true, data }) }) as any
     if (u.startsWith('/api/meal-entries')) {
       if (method === 'GET') {
+        if (server.holdGet) await server.holdGet
         if (server.entries === 'fail') return { ok: false, status: 500, json: async () => ({ error: 'x' }) } as any
         return ok({ entries: server.entries, totals: null })
       }
-      if (method === 'DELETE') return ok({ totals: server.deleteTotals ?? null })
+      if (method === 'DELETE') {
+        const body = JSON.parse(String(init!.body))
+        if (body.clearOther) {
+          if (server.clearStatus && server.clearStatus !== 200) {
+            return { ok: false, status: server.clearStatus, json: async () => ({ error: '各餐加起來比今天總數還多，沒辦法清（總數只能往下調）' }) } as any
+          }
+          return ok({ cleared: true, totals: server.clearTotals ?? null })
+        }
+        return ok({ totals: server.deleteTotals ?? null })
+      }
+      if (method === 'PATCH') {
+        const body = JSON.parse(String(init!.body))
+        return ok({ new_eaten_at: body.newEatenAt, updated: 1 })
+      }
       return ok({ entries: [], totals: null })
     }
     if (u.startsWith('/api/saved-meals')) {
       if (method === 'GET') return ok({ meals: server.saved })
-      return ok({ meal: { id: 'new' } })
+      return ok({ meal: { id: 'new' }, replaced: !!server.savedReplaced })
     }
     if (u.startsWith('/api/custom-foods')) {
       if (method === 'POST' && server.customPostOk === false) return { ok: false, status: 500, json: async () => ({ error: 'x' }) } as any
@@ -124,6 +145,14 @@ describe('NutritionToday「今天記了」', () => {
     expect(calls[0].url).toBe('/api/meal-entries?clientId=code-1&date=2026-11-30')
   })
 
+  it('E2 同一餐的品項順序固定：熱量大的在前、一樣大照名稱（不管 API 回傳順序）', async () => {
+    const mk = (id: string, name: string, kcal: number) => ({ id, eaten_at: T1, name, grams: null, protein_g: 1, carb_g: 1, fat_g: 1, kcal })
+    server.entries = [mk('x1', '雞蛋', 80), mk('x2', '燕麥', 80), mk('x3', '豆漿', 150)]
+    renderCard({ intake: { ...BASE_INTAKE, protein_grams: 3, carbs_grams: 3, fat_grams: 3, calories: 310 } })
+    const section = await screen.findByRole('region', { name: '今天記了' })
+    expect(within(section).getByText('豆漿、燕麥、雞蛋')).toBeInTheDocument()
+  })
+
   it('舊資料只有總數（沒有明細）→ 只有一列「其他」＝整天總數', async () => {
     renderCard()
     const section = await screen.findByRole('region', { name: '今天記了' })
@@ -163,33 +192,66 @@ describe('NutritionToday「今天記了」', () => {
     expect(screen.queryByRole('region', { name: '今天記了' })).not.toBeInTheDocument()
   })
 
-  it('「⋯」→ 刪除這餐（確認一次）→ DELETE {clientId,date,eatenAt}；主卡「還能吃」用回傳總數立即更新', async () => {
+  it('D9「⋯」→ 刪除這餐 → 卡片裡就地確認（不用 window.confirm）；取消不刪、確定才 DELETE；主卡「還能吃」用回傳總數立即更新', async () => {
     server.entries = ENTRIES
     server.deleteTotals = { protein_grams: 92, carbs_grams: 97.9, fat_grams: 37.6, calories: 1098 }
+    const confirm = vi.spyOn(window, 'confirm')
     const { onMutate } = renderCard()
     expect(screen.getByText('965')).toBeInTheDocument() // 2445 − 1480
     const section = await screen.findByRole('region', { name: '今天記了' })
     fireEvent.click(within(section).getByRole('button', { name: `${hhmm(T1)} 這餐的選項` }))
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
     fireEvent.click(screen.getByRole('button', { name: '刪除這餐' }))
+    const ask = screen.getByRole('group', { name: '確定刪除這餐' })
+    expect(within(ask).getByText('確定刪除這餐？')).toBeInTheDocument()
+    expect(within(ask).getByRole('button', { name: '刪除' })).toHaveClass('bg-bad')
+    fireEvent.click(within(ask).getByRole('button', { name: '取消' }))
+    expect(screen.queryByRole('group', { name: '確定刪除這餐' })).not.toBeInTheDocument()
     expect(writes('/api/meal-entries', 'DELETE')).toHaveLength(0)
+
     fireEvent.click(screen.getByRole('button', { name: '刪除這餐' }))
+    fireEvent.click(within(screen.getByRole('group', { name: '確定刪除這餐' })).getByRole('button', { name: '刪除' }))
     await waitFor(() => expect(onMutate).toHaveBeenCalled())
-    expect(confirm).toHaveBeenCalledTimes(2)
+    expect(confirm).not.toHaveBeenCalled()
     expect(writes('/api/meal-entries', 'DELETE')).toEqual([{ clientId: 'code-1', date: '2026-11-30', eatenAt: T1 }])
     expect(screen.getByText('1,347')).toBeInTheDocument() // 2445 − 1098
     expect(screen.queryByText('白飯 150g、雞胸肉 100g')).not.toBeInTheDocument()
     confirm.mockRestore()
   })
 
-  it('「⋯」→ 存成常用：預設名稱＝第一個品項＋「等 N 樣」，可改，POST /api/saved-meals', async () => {
+  it('D8a 預設名稱依這餐時間（台北）：<10:30 早餐、10:30–14:30 午餐、14:30–17:00 點心、17:00–21:00 晚餐、其他宵夜', () => {
+    const at = (hm: string) => mealNameByTime(`2026-11-30T${hm}:00+08:00`)
+    expect(at('06:00')).toBe('早餐')
+    expect(at('10:29')).toBe('早餐')
+    expect(at('10:30')).toBe('午餐')
+    expect(at('14:29')).toBe('午餐')
+    expect(at('14:30')).toBe('點心')
+    expect(at('16:59')).toBe('點心')
+    expect(at('17:00')).toBe('晚餐')
+    expect(at('20:59')).toBe('晚餐')
+    expect(at('21:00')).toBe('宵夜')
+    expect(at('23:30')).toBe('宵夜')
+  })
+
+  it('D8b 同名存第二次 → 伺服器回 replaced → toast「已更新常用「早餐」」', async () => {
+    server.entries = ENTRIES
+    server.savedReplaced = true
+    renderCard()
+    const section = await screen.findByRole('region', { name: '今天記了' })
+    fireEvent.click(within(section).getByRole('button', { name: `${hhmm(T1)} 這餐的選項` }))
+    fireEvent.click(screen.getByRole('button', { name: '存成常用' }))
+    fireEvent.click(screen.getByRole('button', { name: '存' }))
+    await waitFor(() => expect(mockShowToast).toHaveBeenCalledWith('已更新常用「早餐」', 'success'))
+    expect(writes('/api/saved-meals', 'POST')[0].name).toBe('早餐')
+  })
+
+  it('「⋯」→ 存成常用：預設名稱＝依時間（08:30 台北＝早餐），可改，POST /api/saved-meals', async () => {
     server.entries = ENTRIES
     renderCard()
     const section = await screen.findByRole('region', { name: '今天記了' })
     fireEvent.click(within(section).getByRole('button', { name: `${hhmm(T1)} 這餐的選項` }))
     fireEvent.click(screen.getByRole('button', { name: '存成常用' }))
     const name = screen.getByLabelText('常用餐名稱') as HTMLInputElement
-    expect(name.value).toBe('白飯等 2 樣')
+    expect(name.value).toBe('早餐')
     fireEvent.change(name, { target: { value: '午餐便當' } })
     fireEvent.click(screen.getByRole('button', { name: '存' }))
     await waitFor(() => expect(writes('/api/saved-meals', 'POST')).toHaveLength(1))
@@ -274,7 +336,7 @@ describe('LogMealSheet 常用 chip', () => {
     expect(screen.queryByRole('group', { name: '常用餐' })).not.toBeInTheDocument()
   })
 
-  it('點 chip → 品項帶進這餐（可再改）→ 記下這餐 source=saved；「管理」→ 刪除（確認）', async () => {
+  it('點 chip → 品項帶進這餐（可再改）→ 記下這餐 source=saved；「管理」→ 刪除（就地確認）', async () => {
     server.saved = [SAVED]
     const { onMutate } = renderCard()
     fireEvent.click(screen.getByRole('button', { name: '＋ 記一餐' }))
@@ -290,9 +352,22 @@ describe('LogMealSheet 常用 chip', () => {
     fireEvent.click(screen.getByRole('button', { name: '移除 雞胸肉' }))
     expect(input(/蛋白質/).value).toBe('4.7')
 
+    // E4：「管理」→ 點 chip → 常用那排底下就地確認（不用 window.confirm）；取消不刪、紅色「刪除」才刪
     fireEvent.click(screen.getByRole('button', { name: '管理' }))
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(true)
+    const confirm = vi.spyOn(window, 'confirm')
     fireEvent.click(screen.getByRole('button', { name: '刪除常用 午餐便當' }))
+    let row = screen.getByRole('group', { name: '確定刪除常用 午餐便當' })
+    expect(within(row).getByText('確定刪除「午餐便當」？')).toBeInTheDocument()
+    fireEvent.click(within(row).getByRole('button', { name: '取消' }))
+    expect(screen.queryByRole('group', { name: '確定刪除常用 午餐便當' })).not.toBeInTheDocument()
+    expect(writes('/api/saved-meals', 'DELETE')).toHaveLength(0)
+    fireEvent.click(screen.getByRole('button', { name: '刪除常用 午餐便當' }))
+    row = screen.getByRole('group', { name: '確定刪除常用 午餐便當' })
+    expect(writes('/api/saved-meals', 'DELETE')).toHaveLength(0)
+    const del = within(row).getByRole('button', { name: '刪除' })
+    expect(del).toHaveClass('bg-bad')
+    fireEvent.click(del)
+    expect(confirm).not.toHaveBeenCalled()
     await waitFor(() => expect(writes('/api/saved-meals', 'DELETE')).toEqual([{ clientId: 'code-1', id: 's1' }]))
     expect(screen.queryByRole('group', { name: '常用餐' })).not.toBeInTheDocument()
     confirm.mockRestore()
@@ -379,5 +454,132 @@ describe('自訂食物搬家（localStorage → /api/custom-foods）', () => {
     openSheet()
     await waitFor(() => expect(calls.some(c => c.url === '/api/custom-foods?clientId=code-1')).toBe(true))
     expect(posts()).toHaveLength(0)
+  })
+})
+
+describe('D13b／D14／D15 飲食頁每餐卡', () => {
+  it('D13b「⋯」→ 改時間 → time input → 存 → PATCH {eatenAt,newEatenAt}（台北那天的時間）→ 列表照新時間重排', async () => {
+    server.entries = ENTRIES
+    const { onMutate } = renderCard()
+    const section = await screen.findByRole('region', { name: '今天記了' })
+    // 原本 T1（早）在前、T2 在後
+    expect(within(section).getAllByRole('listitem')[0]).toHaveTextContent('白飯 150g')
+    fireEvent.click(within(section).getByRole('button', { name: `${hhmm(T1)} 這餐的選項` }))
+    fireEvent.click(screen.getByRole('button', { name: '改時間' }))
+    const t = screen.getByLabelText('這餐的時間') as HTMLInputElement
+    expect(t.type).toBe('time')
+    expect(t.value).toBe(hhmm(T1))
+    fireEvent.change(t, { target: { value: '19:30' } })
+    fireEvent.click(screen.getByRole('button', { name: '存' }))
+    await waitFor(() => expect(onMutate).toHaveBeenCalled())
+    const newEatenAt = '2026-11-30T11:30:00.000Z' // 19:30 台北
+    expect(writes('/api/meal-entries', 'PATCH')).toEqual([{ clientId: 'code-1', date: '2026-11-30', eatenAt: T1, newEatenAt }])
+    const items = within(screen.getByRole('region', { name: '今天記了' })).getAllByRole('listitem')
+    expect(items[0]).toHaveTextContent('手動輸入')
+    expect(items[1]).toHaveTextContent('白飯 150g')
+    expect(within(items[1]).getByText(hhmm(newEatenAt))).toBeInTheDocument()
+  })
+
+  it('D14「其他」列 ⋯ → 說明＋「清掉這筆」→ 就地確認 → DELETE {clearOther:true}；主卡用回傳總數更新', async () => {
+    server.entries = ENTRIES
+    server.clearTotals = { protein_grams: 58, carbs_grams: 82.1, fat_grams: 12.4, calories: 672 }
+    const confirm = vi.spyOn(window, 'confirm')
+    const { onMutate } = renderCard()
+    const section = await screen.findByRole('region', { name: '今天記了' })
+    fireEvent.click(within(section).getByRole('button', { name: '其他（未逐筆記錄）的選項' }))
+    expect(screen.getByText('這是用舊方式（拉桿、達標、LINE）記的量，清掉後今天總數＝上面各餐加起來')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '清掉這筆' }))
+    const ask = screen.getByRole('group', { name: '確定清掉這筆' })
+    fireEvent.click(within(ask).getByRole('button', { name: '取消' }))
+    expect(writes('/api/meal-entries', 'DELETE')).toHaveLength(0)
+    fireEvent.click(screen.getByRole('button', { name: '清掉這筆' }))
+    fireEvent.click(within(screen.getByRole('group', { name: '確定清掉這筆' })).getByRole('button', { name: '清掉' }))
+    await waitFor(() => expect(onMutate).toHaveBeenCalled())
+    expect(confirm).not.toHaveBeenCalled()
+    expect(writes('/api/meal-entries', 'DELETE')).toEqual([{ clientId: 'code-1', date: '2026-11-30', clearOther: true }])
+    expect(screen.getByText('1,773')).toBeInTheDocument() // 2445 − 672
+    // 總數＝明細 → 「其他」列消失
+    expect(screen.queryByText('其他（未逐筆記錄）')).not.toBeInTheDocument()
+    confirm.mockRestore()
+  })
+
+  it('D14 伺服器 409（各餐比總數大）→ toast 伺服器的話、總數不動', async () => {
+    server.entries = ENTRIES
+    server.clearStatus = 409
+    const { onMutate } = renderCard()
+    const section = await screen.findByRole('region', { name: '今天記了' })
+    fireEvent.click(within(section).getByRole('button', { name: '其他（未逐筆記錄）的選項' }))
+    fireEvent.click(screen.getByRole('button', { name: '清掉這筆' }))
+    fireEvent.click(within(screen.getByRole('group', { name: '確定清掉這筆' })).getByRole('button', { name: '清掉' }))
+    await waitFor(() => expect(mockShowToast).toHaveBeenCalledWith('各餐加起來比今天總數還多，沒辦法清（總數只能往下調）', 'error'))
+    expect(onMutate).not.toHaveBeenCalled()
+    expect(screen.getByText('965')).toBeInTheDocument()
+  })
+
+  it('D15 明細載入中、總數 >0 → 灰色骨架卡（aria-busy）；載完換成清單', async () => {
+    let release!: () => void
+    server.entries = ENTRIES
+    server.holdGet = new Promise<void>(r => { release = r })
+    renderCard()
+    const sk = screen.getByLabelText('今天記了（載入中）')
+    expect(sk).toHaveAttribute('aria-busy', 'true')
+    expect(screen.queryByRole('region', { name: '今天記了' })).not.toBeInTheDocument()
+    release()
+    expect(await screen.findByRole('region', { name: '今天記了' })).toBeInTheDocument()
+    expect(screen.queryByLabelText('今天記了（載入中）')).not.toBeInTheDocument()
+  })
+
+  it('D15 總數 =0 → 載入中也不放骨架', () => {
+    server.holdGet = new Promise<void>(() => {})
+    renderCard({ intake: null })
+    expect(screen.queryByLabelText('今天記了（載入中）')).not.toBeInTheDocument()
+  })
+})
+
+describe('LogMealSheet D3／D7／D13c', () => {
+  const open = () => fireEvent.click(screen.getByRole('button', { name: '＋ 記一餐' }))
+  const input = (label: RegExp) => screen.getByLabelText(label, { selector: 'input' }) as HTMLInputElement
+
+  it('D3 打開時不 autofocus 任何數字欄', () => {
+    vi.useFakeTimers()
+    try {
+      renderCard()
+      open()
+      vi.advanceTimersByTime(500)
+      for (const l of [/蛋白質/, /碳水/, /脂肪/]) expect(document.activeElement).not.toBe(input(l))
+      expect(document.activeElement?.tagName).not.toBe('INPUT')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('D7 已吃有小數 → 「記完還剩」四捨五入到整數＋千分位', () => {
+    renderCard({ intake: { ...BASE_INTAKE, protein_grams: 50, carbs_grams: 30, fat_grams: 10, calories: 230.4 } })
+    open()
+    // 2445 − 230.4 = 2214.6 → 2,215
+    const sheet = screen.getByRole('dialog', { name: '記一餐' })
+    expect(within(sheet).getByText('2,215')).toBeInTheDocument()
+    expect(sheet.textContent).not.toMatch(/2,214\.6/)
+    expect(within(sheet).getByText(/■ 之前 230$/)).toBeInTheDocument()
+  })
+
+  it('D13c 底部「時間：現在 · 改」→ time input → 送出帶 eatenAt（那天台北時間）；沒改就不帶', async () => {
+    const { onMutate } = renderCard()
+    open()
+    expect(screen.getByText('時間：現在')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '改這餐的時間' }))
+    fireEvent.change(screen.getByLabelText('時間'), { target: { value: '07:45' } })
+    fireEvent.change(input(/蛋白質/), { target: { value: '30' } })
+    fireEvent.click(screen.getByRole('button', { name: '記下這餐' }))
+    await waitFor(() => expect(onMutate).toHaveBeenCalled())
+    const [body] = writes('/api/meal-entries', 'POST')
+    expect(body.eatenAt).toBe('2026-11-29T23:45:00.000Z') // 11/30 07:45 台北
+    expect(body.items).toEqual([{ name: '手動輸入', grams: null, protein_g: 30, carb_g: 0, fat_g: 0 }])
+
+    open()
+    fireEvent.change(input(/蛋白質/), { target: { value: '10' } })
+    fireEvent.click(screen.getByRole('button', { name: '記下這餐' }))
+    await waitFor(() => expect(writes('/api/meal-entries', 'POST')).toHaveLength(2))
+    expect(writes('/api/meal-entries', 'POST')[1]).not.toHaveProperty('eatenAt')
   })
 })

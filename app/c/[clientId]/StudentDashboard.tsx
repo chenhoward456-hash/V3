@@ -32,6 +32,7 @@ import { mainLiftOfPlanDay, compoundLiftOf, DEFAULT_COMPOUND_LIFT, planDayOf, sc
 import { getTaipeiDayOfWeekOf } from '@/lib/periodization'
 import { resolveDayTargets } from '@/lib/nutrition-day-targets'
 import TodayNutritionIntake from '@/components/client/TodayNutritionIntake'
+import HomeMealEntry, { formatIntakeSummary } from '@/components/client/nutrition/HomeMealEntry'
 import DoneCollapse from '@/components/client/DoneCollapse'
 import { ForYouFeed } from '@/components/client/ForYouFeed'
 const SelfManagedNutrition = dynamic(() => import('@/components/client/SelfManagedNutrition'), { ssr: false })
@@ -853,6 +854,32 @@ export default function StudentDashboard() {
   // （避免重複記錄；沒 target 的學員這張卡不出現，仍保留舊 tile 才不會沒地方記飲食）
   const hasNutritionTargets = !!(c.calories_target || c.protein_target || c.carbs_target || c.fat_target || c.carbs_training_day || c.carbs_rest_day)
   const showNutritionIntake = c.nutrition_enabled && !isFree && hasNutritionTargets
+  // 首頁當日營養目標（今日營養攝取卡＋加分區外面那行「＋ 記一餐」共用）：
+  // 碳水＝Peak Week 當日計畫 > 碳循環當日值 > 固定目標；熱量＝當日三大巨量加總（Howard 2026-07-29），巨量不齊才用 calories_target
+  const homeNutrition = (() => {
+    const carbs = peakDayForSelected?.carbs
+      ?? ((c.carbs_training_day && c.carbs_rest_day)
+        ? (isTrainingDayResolved ? c.carbs_training_day : c.carbs_rest_day)
+        : c.carbs_target)
+    const protein = peakDayForSelected?.protein ?? c.protein_target
+    const fat = peakDayForSelected?.fat ?? c.fat_target
+    const macroSum = (protein != null && carbs != null && fat != null)
+      ? Math.round(protein * 4 + carbs * 4 + fat * 9)
+      : null
+    return { protein: protein ?? null, carbs: carbs ?? null, fat: fat ?? null, calories: macroSum ?? c.calories_target ?? null }
+  })()
+  // 計畫→飲食頁的當日目標（NutritionToday 主卡「目標 X」＋飲食策略卡「今天目標 X」用同一份）
+  const planDayTargets = resolveDayTargets({
+    peakDay: peakDayForSelected,
+    isTrainingDay: isTrainingDayResolved,
+    caloriesTarget: c.calories_target,
+    proteinTarget: c.protein_target,
+    carbsTarget: c.carbs_target,
+    fatTarget: c.fat_target,
+    carbsTrainingDay: c.carbs_training_day,
+    carbsRestDay: c.carbs_rest_day,
+    waterTarget: c.water_target,
+  })
 
   // 計畫分頁分段：只列有內容的段；只有一段時不畫切換列、全部照舊顯示
   const showSelfManagedNutritionSetup = (isFree || isSelfManaged) && !c.calories_target && !!c.body_composition_enabled
@@ -1074,6 +1101,19 @@ export default function StudentDashboard() {
           )
         })()}
 
+        {/* 記一餐的入口放在加分區外面（2026-11-30：要記早餐找不到，入口藏在收合的「加分（可選）」裡）。
+            只在有「必做」卡的學員顯示——沒開體重的學員加分區本來就攤開，營養卡裡就有「＋ 記一餐」。 */}
+        {view === 'home' && isToday && c.body_composition_enabled && showNutritionIntake && (
+          <HomeMealEntry
+            clientId={c.unique_code}
+            date={today}
+            intake={todayNutrition}
+            target={homeNutrition}
+            simpleMode={c.simple_mode}
+            onMutate={mutateAndRefreshEngine}
+          />
+        )}
+
         {/* === QuickActions: 一鍵打卡（每天打開最常做的事，擺在判決卡前面，不用滑過 3 張卡才摸得到） === */}
         {view === 'home' && isToday && (() => {
           const sections = [
@@ -1090,27 +1130,16 @@ export default function StudentDashboard() {
           // Howard 反映首頁營養只有碳水一個數字、只能按達標/沒達標，會忘記今天吃多少。
           // 這張卡讓他看已吃/還差、拖進度條或記一餐把「實秤」覆寫掉「達標」自動帶的目標值。
           const nutritionIntakeNode = showNutritionIntake ? (() => {
-            // 當日碳水目標：Peak Week 當日計畫 > 碳循環當日值 > 固定目標（與 QuickActions/onQuickNutrition 同一套解析）
-            const effCarbs = peakDayForSelected?.carbs
-              ?? ((c.carbs_training_day && c.carbs_rest_day)
-                ? (isTrainingDayResolved ? c.carbs_training_day : c.carbs_rest_day)
-                : c.carbs_target)
-            const effProtein = peakDayForSelected?.protein ?? c.protein_target
-            const effFat = peakDayForSelected?.fat ?? c.fat_target
-            // 熱量目標＝當日三大巨量加總（碳水用碳循環當日值）→ 三大滿格時熱量條剛好滿，彼此一致。
-            // 不用固定 calories_target（Howard 2026-07-29 拍板）。巨量不齊時 fallback calories_target。
-            const macroSum = (effProtein != null && effCarbs != null && effFat != null)
-              ? Math.round(effProtein * 4 + effCarbs * 4 + effFat * 9)
-              : null
-            const effCals = macroSum ?? c.calories_target ?? null
+            // 當日目標：見上面 homeNutrition（與 QuickActions/onQuickNutrition 同一套解析）。
+            // 熱量目標＝當日三大巨量加總 → 三大滿格時熱量條剛好滿，彼此一致（Howard 2026-07-29 拍板）。
+            const { carbs: effCarbs, protein: effProtein, fat: effFat, calories: effCals } = homeNutrition
             const dayLabel = peakDayForSelected?.label
               ?? ((c.carbs_training_day && c.carbs_rest_day) ? (isTrainingDayResolved ? '訓練日' : '休息日') : null)
             // 今天已經記過飲食 → 收成一行（見 components/client/DoneCollapse.tsx）。
             // summary 講**結果**不是講「已完成」：收起來之後那一行要還有資訊量。
             const loggedCals = todayNutrition?.calories != null ? Math.round(Number(todayNutrition.calories)) : null
-            const nutritionSummary = loggedCals != null && effCals != null
-              ? `今天吃了 ${loggedCals} / ${effCals} kcal`
-              : loggedCals != null ? `今天吃了 ${loggedCals} kcal` : '今天的飲食記過了'
+            // 千分位跟上面 HomeMealEntry 那行一致（E3：原本這裡寫 1238 / 2525、上面 1,238 / 2,525）
+            const nutritionSummary = formatIntakeSummary(loggedCals, effCals)
             return (
               <SectionErrorBoundary name="today-nutrition-intake">
                 <DoneCollapse done={!!todayNutrition} summary={nutritionSummary}>
@@ -1271,10 +1300,12 @@ export default function StudentDashboard() {
               } catch { showToast('記錄失敗，請重試', 'error'); return false }
             }}
             // 不再用 !todayTraining 當開關——那會在記完 mutate() 後把整個元件卸載，
-            // 「順手補一格主項重量」還沒問就消失了。改由元件自己依 loggedType/loggedWeight 決定顯示什麼。
+            // 「順手補一格主項重量」還沒問就消失了。改由元件自己依 loggedType 決定顯示什麼
+            // （2026-11-30：今天已有紀錄＝顯示「今天已記錄 · N 組」，不再問重量；只有這次剛點分化才問）。
             showQuickTraining={!!c.training_enabled}
             todayTrainingType={todayTraining?.training_type ?? null}
             todayCompoundWeight={todayTraining?.compound_weight != null ? Number(todayTraining.compound_weight) : null}
+            todayLoggedSets={todayTraining?.sets != null ? Number(todayTraining.sets) : null}
             onQuickTraining={async (trainingType) => {
               try {
                 // 一鍵訓練：選肌群=同時標記今天練了；要記重量/組數再進訓練分頁
@@ -1794,17 +1825,7 @@ export default function StudentDashboard() {
               isToday={isToday}
               intake={todayNutrition}
               nutritionLogs={clientData.nutritionLogs || []}
-              targets={resolveDayTargets({
-                peakDay: peakDayForSelected,
-                isTrainingDay: isTrainingDayResolved,
-                caloriesTarget: c.calories_target,
-                proteinTarget: c.protein_target,
-                carbsTarget: c.carbs_target,
-                fatTarget: c.fat_target,
-                carbsTrainingDay: c.carbs_training_day,
-                carbsRestDay: c.carbs_rest_day,
-                waterTarget: c.water_target,
-              })}
+              targets={planDayTargets}
               sodiumTarget={c.prep_phase === 'peak_week' ? c.sodium_target : null}
               carbsTrainingDay={c.carbs_training_day}
               carbsRestDay={c.carbs_rest_day}
@@ -1826,6 +1847,9 @@ export default function StudentDashboard() {
                 gene_depression_risk: c.gene_depression_risk as string | null,
                 subscription_tier: c.subscription_tier || 'free',
               }}
+              todayCalories={planDayTargets.calories}
+              isTrainingDay={isTrainingDayResolved}
+              isPeak={!!planDayTargets.isPeak}
               labMacroModifiers={
                 nutritionEngineSuggestion?.labMacroModifiers?.length
                   ? nutritionEngineSuggestion.labMacroModifiers.map((m: { nutrient: string; direction: string; reason: string }) => ({
