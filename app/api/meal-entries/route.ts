@@ -11,13 +11,17 @@ import { validateMealItems, sumMealItems, r2, type MealTotals } from '@/lib/meal
  * food_id 一律 null（foods 表是空的，食物庫在靜態檔）。
  *
  * nutrition_logs 當天總數仍是「真相」（引擎、教練端、首頁都讀它）。這支 route 只負責：
- *   POST   ＝ 寫明細 ＋ 把這餐合計「加」進總數（同 PATCH mode:add；沒列就 insert 並顯式 compliant:null）
+ *   POST   ＝ 把這餐合計「加」進總數（同 PATCH mode:add；沒列就 insert 並顯式 compliant:null）＋ 寫明細
  *   DELETE ＝ 刪這餐明細 ＋ 把這餐合計從總數「扣」回去（每欄 max(0, 四捨五入 0.01)）
  * 只動 protein_grams / carbs_grams / fat_grams / calories；不碰 sodium_mg、water_ml、compliant、note。
  *
  * ⚠️ 兩步寫入「不是交易」（supabase-js 沒有跨語句交易，也不寫 RPC/DDL）。
- * 第二步失敗時盡量補償：POST 刪掉剛 insert 的列；DELETE 把總數改回原值。補償本身也可能失敗（極少見），
- * 那時明細與總數會對不上——畫面上的「其他（未逐筆記錄）」列只顯示正差額，不會出錯或顯示負數。
+ * 而且用戶端中途斷線（關 App、重整、網路斷）實測會讓伺服器端這支 API 跟著被中止，可能只做完第 1 步。
+ * 所以順序刻意排成「中途中斷的殘留一律落在『其他（未逐筆記錄）』」——總數 ≥ 明細合計，不會明細大於總數：
+ *   POST   ＝ 先加總數 → 再 insert 明細（斷在中間＝總數多了、明細沒有＝「其他」多一點）
+ *   DELETE ＝ 先刪明細 → 再扣總數（斷在中間＝明細少了、總數沒扣＝「其他」多一點）
+ * 第 2 步回錯時盡量補償：POST 把總數改回原值（原本沒列就刪掉剛建的列）；DELETE 把刪掉的明細原樣 insert 回去。
+ * 補償本身也可能失敗／被中斷——殘留方向同上，畫面上的「其他」列只顯示正差額，不會出錯或顯示負數。
  *
  * 三張表 RLS 開、無 policy → 一律用 service role，驗證照 nutrition-logs（unique_code＋is_active＋expires_at）。
  */
@@ -130,7 +134,53 @@ export async function POST(request: NextRequest) {
     // 這一餐的 key：同一餐所有列用同一個 eaten_at
     const eatenAt = new Date().toISOString()
 
-    // ── 第 1 步：寫明細 ──
+    // ── 第 1 步：先把這餐合計加進 nutrition_logs 當天總數（同 PATCH mode:add）──
+    const { data: existing, error: existingError } = await supabaseAdmin
+      .from('nutrition_logs')
+      .select(`id, ${TOTAL_COLS}`)
+      .eq('client_id', client.id)
+      .eq('date', date)
+      .maybeSingle()
+    if (existingError) return createErrorResponse('查詢飲食紀錄失敗', 500)
+
+    const prevRow = existing as Record<string, unknown> | null
+    const patch: Record<string, number> = {}
+    for (const [col, key] of FIELD_MAP) {
+      const prev = prevRow ? Number(prevRow[col] ?? 0) || 0 : 0
+      patch[col] = r2(prev + meal[key])
+    }
+
+    let saved: Record<string, unknown>
+    let undoTotals: () => PromiseLike<unknown>
+    if (prevRow) {
+      const logId = (existing as { id: string }).id
+      const { data, error } = await supabaseAdmin
+        .from('nutrition_logs')
+        .update(patch)
+        .eq('id', logId)
+        .select(TOTAL_COLS)
+        .single()
+      if (error || !data) return createErrorResponse('更新飲食紀錄失敗', 500)
+      saved = data
+      // 補償：四欄改回原值（原本 null 就回 null）
+      const restore: Record<string, number | null> = {}
+      for (const [col] of FIELD_MAP) restore[col] = prevRow[col] == null ? null : Number(prevRow[col])
+      undoTotals = () => supabaseAdmin.from('nutrition_logs').update(restore).eq('id', logId)
+    } else {
+      // ⚠️ 一定要顯式帶 compliant: null：DB 預設 true，不帶會被當成「今天達標」（見 nutrition-logs PATCH 註解）
+      const { data, error } = await supabaseAdmin
+        .from('nutrition_logs')
+        .insert({ client_id: client.id, date, compliant: null, ...patch })
+        .select(`id, ${TOTAL_COLS}`)
+        .single()
+      if (error || !data) return createErrorResponse('新增飲食紀錄失敗', 500)
+      saved = data
+      // 補償：刪掉剛建的那一列（只刪這個 client 的這個 id）
+      const logId = (data as { id: string }).id
+      undoTotals = () => supabaseAdmin.from('nutrition_logs').delete().eq('client_id', client.id).eq('id', logId)
+    }
+
+    // ── 第 2 步：寫明細；回錯就把剛加的總數還原（盡量）──
     const { data: inserted, error: insertError } = await supabaseAdmin
       .from('meal_entries')
       .insert(items.map(it => ({
@@ -146,58 +196,9 @@ export async function POST(request: NextRequest) {
         kcal: it.kcal,
       })))
       .select(ENTRY_COLS)
-    if (insertError || !inserted) return createErrorResponse('記錄這餐失敗', 500)
-
-    // 補償：第 2 步失敗就把剛 insert 的列刪掉（只刪這個 client 的這幾列）
-    const rollback = async () => {
-      const ids = inserted.map((r: { id: string }) => r.id)
-      if (ids.length === 0) return
-      await supabaseAdmin.from('meal_entries').delete().eq('client_id', client.id).in('id', ids)
-    }
-
-    // ── 第 2 步：把這餐合計加進 nutrition_logs 當天總數（同 PATCH mode:add）──
-    const { data: existing, error: existingError } = await supabaseAdmin
-      .from('nutrition_logs')
-      .select(`id, ${TOTAL_COLS}`)
-      .eq('client_id', client.id)
-      .eq('date', date)
-      .maybeSingle()
-    if (existingError) {
-      await rollback()
-      return createErrorResponse('查詢飲食紀錄失敗', 500)
-    }
-
-    const patch: Record<string, number> = {}
-    for (const [col, key] of FIELD_MAP) {
-      const prev = existing ? Number((existing as Record<string, unknown>)[col] ?? 0) || 0 : 0
-      patch[col] = r2(prev + meal[key])
-    }
-
-    let saved: Record<string, unknown> | null = null
-    if (existing) {
-      const { data, error } = await supabaseAdmin
-        .from('nutrition_logs')
-        .update(patch)
-        .eq('id', (existing as { id: string }).id)
-        .select(TOTAL_COLS)
-        .single()
-      if (error || !data) {
-        await rollback()
-        return createErrorResponse('更新飲食紀錄失敗', 500)
-      }
-      saved = data
-    } else {
-      // ⚠️ 一定要顯式帶 compliant: null：DB 預設 true，不帶會被當成「今天達標」（見 nutrition-logs PATCH 註解）
-      const { data, error } = await supabaseAdmin
-        .from('nutrition_logs')
-        .insert({ client_id: client.id, date, compliant: null, ...patch })
-        .select(TOTAL_COLS)
-        .single()
-      if (error || !data) {
-        await rollback()
-        return createErrorResponse('新增飲食紀錄失敗', 500)
-      }
-      saved = data
+    if (insertError || !inserted) {
+      await undoTotals()
+      return createErrorResponse('記錄這餐失敗', 500)
     }
 
     return createSuccessResponse({ date, eaten_at: eatenAt, entries: inserted, meal, totals: pickTotals(saved) })
@@ -225,9 +226,10 @@ export async function DELETE(request: NextRequest) {
     const { client } = found
 
     // 只找得到自己的列（client_id 是查到的 client.id，不吃 body 傳來的任何 id）
+    // 整列都拿：第 2 步失敗時要原樣 insert 回去
     const { data: rows, error: rowsError } = await supabaseAdmin
       .from('meal_entries')
-      .select('id, protein_g, carb_g, fat_g, kcal')
+      .select(ENTRY_COLS)
       .eq('client_id', client.id)
       .eq('date', date)
       .eq('eaten_at', eatenAt)
@@ -235,6 +237,7 @@ export async function DELETE(request: NextRequest) {
     if (!rows || rows.length === 0) return createErrorResponse('找不到這一餐', 404)
 
     const meal = sumMealItems(rows)
+    const ids = rows.map((r: { id: string }) => r.id)
 
     const { data: existing, error: existingError } = await supabaseAdmin
       .from('nutrition_logs')
@@ -244,18 +247,28 @@ export async function DELETE(request: NextRequest) {
       .maybeSingle()
     if (existingError) return createErrorResponse('查詢飲食紀錄失敗', 500)
 
-    // ── 第 1 步：先扣總數（直接 update，不走 PATCH——PATCH 拒負值）──
+    // ── 第 1 步：先刪明細（只刪剛剛 select 到的這幾列）──
+    const { error: deleteError } = await supabaseAdmin
+      .from('meal_entries')
+      .delete()
+      .eq('client_id', client.id)
+      .in('id', ids)
+    if (deleteError) return createErrorResponse('刪除這餐失敗', 500)
+
+    // 補償：第 2 步回錯就把刪掉的列原樣 insert 回去（同 id、同 eaten_at → 還是同一餐）
+    const reinsert = () =>
+      supabaseAdmin
+        .from('meal_entries')
+        .insert(rows.map((r: Record<string, unknown>) => ({ ...r, client_id: client.id, food_id: null })))
+
+    // ── 第 2 步：從總數扣回（直接 update，不走 PATCH——PATCH 拒負值；每欄 max 0）──
     let totals: Totals | null = pickTotals(existing)
-    let restore: Record<string, number | null> | null = null
     if (existing) {
       const prev = existing as Record<string, unknown>
       const patch: Record<string, number> = {}
-      restore = {}
       for (const [col, key] of FIELD_MAP) {
         if (prev[col] == null) continue // 原本沒值就不動（不把 null 變 0）
-        const before = Number(prev[col]) || 0
-        restore[col] = before
-        patch[col] = Math.max(0, r2(before - meal[key]))
+        patch[col] = Math.max(0, r2((Number(prev[col]) || 0) - meal[key]))
       }
       if (Object.keys(patch).length > 0) {
         const { data, error } = await supabaseAdmin
@@ -264,23 +277,12 @@ export async function DELETE(request: NextRequest) {
           .eq('id', (existing as { id: string }).id)
           .select(TOTAL_COLS)
           .single()
-        if (error || !data) return createErrorResponse('更新飲食紀錄失敗', 500)
+        if (error || !data) {
+          await reinsert()
+          return createErrorResponse('更新飲食紀錄失敗', 500)
+        }
         totals = pickTotals(data)
       }
-    }
-
-    // ── 第 2 步：刪明細；失敗就把總數改回原值 ──
-    const { error: deleteError } = await supabaseAdmin
-      .from('meal_entries')
-      .delete()
-      .eq('client_id', client.id)
-      .eq('date', date)
-      .eq('eaten_at', eatenAt)
-    if (deleteError) {
-      if (existing && restore && Object.keys(restore).length > 0) {
-        await supabaseAdmin.from('nutrition_logs').update(restore).eq('id', (existing as { id: string }).id)
-      }
-      return createErrorResponse('刪除這餐失敗', 500)
     }
 
     return createSuccessResponse({ date, eaten_at: eatenAt, deleted: rows.length, meal, totals })

@@ -1,7 +1,7 @@
 /**
  * 極簡的記憶體版 supabase-js（只支援 meal-entries／saved-meals／custom-foods 路由用到的鏈）：
  * from().select/insert/update/delete + eq/in/order/limit + single/maybeSingle + await。
- * failNext(table, op) 讓下一次該表的該操作回 error，用來測二步寫入的補償。
+ * failNext(table, op, skip?) 讓下一次（或放行 skip 次後）該表的該操作回 error，用來測二步寫入的補償。
  */
 
 type Row = Record<string, any>
@@ -12,7 +12,7 @@ const uid = () => `00000000-0000-4000-8000-${String(++seq).padStart(12, '0')}`
 
 export function createFakeDb() {
   const tables: Record<string, Row[]> = {}
-  const failures: { table: string; op: Op }[] = []
+  const failures: { table: string; op: Op; skip: number }[] = []
   const log: { table: string; op: Op; payload?: unknown; filters: [string, string, unknown][] }[] = []
 
   const t = (name: string) => (tables[name] ??= [])
@@ -61,7 +61,9 @@ export function createFakeDb() {
     private exec(): { data: any; error: any; count?: number | null } {
       log.push({ table: this.table, op: this.op, payload: this.payload, filters: this.filters })
       const fi = failures.findIndex(f => f.table === this.table && f.op === this.op)
-      if (fi >= 0) {
+      if (fi >= 0 && failures[fi].skip > 0) {
+        failures[fi].skip--
+      } else if (fi >= 0) {
         failures.splice(fi, 1)
         return { data: null, error: { message: `forced ${this.op} failure on ${this.table}` } }
       }
@@ -110,7 +112,8 @@ export function createFakeDb() {
     tables,
     log,
     from: (name: string) => new Query(name),
-    failNext: (table: string, op: Op) => { failures.push({ table, op }) },
+    /** skip：先放行幾次同表同操作再失敗（例：skip 1 ＝ 第 2 次 update 才失敗，用來測「補償也失敗」） */
+    failNext: (table: string, op: Op, skip = 0) => { failures.push({ table, op, skip }) },
     reset() {
       for (const k of Object.keys(tables)) delete tables[k]
       failures.length = 0

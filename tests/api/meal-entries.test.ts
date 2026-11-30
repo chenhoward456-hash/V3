@@ -26,6 +26,7 @@ const CHICKEN = { name: '雞胸肉', grams: 100, protein_g: 23.3, carb_g: 0.6, f
 
 const log = (clientId: string) => db.rows('nutrition_logs').find(r => r.client_id === clientId && r.date === DATE)
 const entries = (clientId: string) => db.rows('meal_entries').filter(r => r.client_id === clientId)
+const sum = (rows: Record<string, any>[], col: string) => rows.reduce((s, r) => s + Number(r[col] ?? 0), 0)
 
 beforeEach(() => {
   db.reset()
@@ -101,23 +102,50 @@ describe('POST /api/meal-entries', () => {
     })
   })
 
-  it('第二步（寫總數）失敗 → 剛 insert 的明細刪掉、回 500；別人的列不受影響', async () => {
-    db.rows('meal_entries').push({ id: 'b-1', client_id: 'client-b', date: DATE, eaten_at: '2026-11-30T01:00:00.000Z', name: '別人的', protein_g: 1, carb_g: 1, fat_g: 1, kcal: 17 })
+  it('順序：先寫總數、再 insert 明細（中途中斷的殘留只會落在「其他」）', async () => {
+    await POST(req('POST', { clientId: 'code-a', date: DATE, items: [RICE] }))
+    const writes = db.log.filter(l => l.op !== 'select').map(l => `${l.table}:${l.op}`)
+    expect(writes).toEqual(['nutrition_logs:insert', 'meal_entries:insert'])
+  })
+
+  it('第 1 步（寫總數）失敗 → 什麼都沒寫、回 500', async () => {
     db.failNext('nutrition_logs', 'insert')
     const res = await POST(req('POST', { clientId: 'code-a', date: DATE, items: [RICE, CHICKEN] }))
     expect(res.status).toBe(500)
     expect(entries('client-a')).toHaveLength(0)
-    expect(entries('client-b')).toHaveLength(1)
     expect(log('client-a')).toBeUndefined()
   })
 
-  it('第二步 update 失敗也回滾', async () => {
-    db.rows('nutrition_logs').push({ id: 'log-a', client_id: 'client-a', date: DATE, protein_grams: 10, carbs_grams: 10, fat_grams: 10, calories: 170 })
-    db.failNext('nutrition_logs', 'update')
+  it('第 2 步（insert 明細）失敗 → 總數改回原值（含 null 欄）、回 500；別人的列不受影響', async () => {
+    db.rows('meal_entries').push({ id: 'b-1', client_id: 'client-b', date: DATE, eaten_at: '2026-11-30T01:00:00.000Z', name: '別人的', protein_g: 1, carb_g: 1, fat_g: 1, kcal: 17 })
+    db.rows('nutrition_logs').push({ id: 'log-a', client_id: 'client-a', date: DATE, protein_grams: 10, carbs_grams: 10, fat_grams: 10, calories: null, water_ml: 900 })
+    db.failNext('meal_entries', 'insert')
     const res = await POST(req('POST', { clientId: 'code-a', date: DATE, items: [RICE] }))
     expect(res.status).toBe(500)
     expect(entries('client-a')).toHaveLength(0)
-    expect(log('client-a')!.protein_grams).toBe(10)
+    expect(entries('client-b')).toHaveLength(1)
+    expect(log('client-a')).toMatchObject({ protein_grams: 10, carbs_grams: 10, fat_grams: 10, calories: null, water_ml: 900 })
+  })
+
+  it('第 2 步失敗、原本沒有總數列 → 刪掉剛建的那列', async () => {
+    db.failNext('meal_entries', 'insert')
+    const res = await POST(req('POST', { clientId: 'code-a', date: DATE, items: [RICE] }))
+    expect(res.status).toBe(500)
+    expect(log('client-a')).toBeUndefined()
+  })
+
+  it('殘留方向：第 2 步失敗＋補償也失敗（≈ 中途斷線）→ 明細合計 ≤ 總數（多的落在「其他」）', async () => {
+    db.rows('nutrition_logs').push({ id: 'log-a', client_id: 'client-a', date: DATE, protein_grams: 10, carbs_grams: 10, fat_grams: 10, calories: 170 })
+    db.failNext('meal_entries', 'insert')
+    db.failNext('nutrition_logs', 'update', 1) // 第 1 次 update（加總數）放行，第 2 次（還原）失敗
+    const res = await POST(req('POST', { clientId: 'code-a', date: DATE, items: [RICE] }))
+    expect(res.status).toBe(500)
+    const l = log('client-a')!
+    const rows = entries('client-a')
+    expect(rows).toHaveLength(0)
+    expect(l.protein_grams).toBeCloseTo(14.7, 2)
+    expect(sum(rows, 'protein_g')).toBeLessThanOrEqual(l.protein_grams)
+    expect(sum(rows, 'carb_g')).toBeLessThanOrEqual(l.carbs_grams)
   })
 })
 
@@ -183,7 +211,15 @@ describe('DELETE /api/meal-entries', () => {
     expect(log('client-b')!.protein_grams).toBe(30)
   })
 
-  it('刪明細失敗 → 總數改回原值、回 500、明細還在', async () => {
+  it('順序：先刪明細、再扣總數', async () => {
+    const eatenAt = await seedMeal()
+    db.log.length = 0
+    await DELETE(req('DELETE', { clientId: 'code-a', date: DATE, eatenAt }))
+    const writes = db.log.filter(l => l.op !== 'select').map(l => `${l.table}:${l.op}`)
+    expect(writes).toEqual(['meal_entries:delete', 'nutrition_logs:update'])
+  })
+
+  it('第 1 步（刪明細）失敗 → 總數不動、明細還在、回 500', async () => {
     const eatenAt = await seedMeal()
     db.failNext('meal_entries', 'delete')
     const res = await DELETE(req('DELETE', { clientId: 'code-a', date: DATE, eatenAt }))
@@ -192,13 +228,32 @@ describe('DELETE /api/meal-entries', () => {
     expect(log('client-a')).toMatchObject({ protein_grams: 128, carbs_grams: 212.1, fat_grams: 42.4 })
   })
 
-  it('扣總數失敗 → 不刪明細、回 500', async () => {
+  it('第 2 步（扣總數）失敗 → 明細原樣 insert 回去（同 id、同 eaten_at）、回 500', async () => {
     const eatenAt = await seedMeal()
+    const before = entries('client-a').map(r => ({ ...r }))
     db.failNext('nutrition_logs', 'update')
     const res = await DELETE(req('DELETE', { clientId: 'code-a', date: DATE, eatenAt }))
     expect(res.status).toBe(500)
-    expect(entries('client-a')).toHaveLength(2)
+    const after = entries('client-a')
+    expect(after).toHaveLength(2)
+    expect(after.map(r => r.id).sort()).toEqual(before.map(r => r.id).sort())
+    expect(after.every(r => r.eaten_at === eatenAt)).toBe(true)
+    expect(after.find(r => r.name === '白飯')).toMatchObject({ grams: 150, protein_g: 4.7, carb_g: 61.5, fat_g: 0.5, kcal: 269.3 })
     expect(log('client-a')!.protein_grams).toBe(128)
+  })
+
+  it('殘留方向：第 2 步失敗＋補償也失敗（≈ 中途斷線）→ 明細合計 ≤ 總數（多的落在「其他」）', async () => {
+    const eatenAt = await seedMeal()
+    db.failNext('nutrition_logs', 'update')
+    db.failNext('meal_entries', 'insert')
+    const res = await DELETE(req('DELETE', { clientId: 'code-a', date: DATE, eatenAt }))
+    expect(res.status).toBe(500)
+    const l = log('client-a')!
+    const rows = entries('client-a')
+    expect(rows).toHaveLength(0)
+    expect(l.protein_grams).toBe(128)
+    expect(sum(rows, 'protein_g')).toBeLessThanOrEqual(l.protein_grams)
+    expect(sum(rows, 'kcal')).toBeLessThanOrEqual(l.calories)
   })
 
   it('eatenAt 格式錯 400；停用帳號 403', async () => {

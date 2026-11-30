@@ -523,6 +523,19 @@ export const EXERCISE_MUSCLE_MAP: Record<string, ExerciseEntry> = {
   //    ⚠️ 既有資料的胸組數會降、肩中束會升——這是修正，不是漂移。
   //    有方向限定詞的走自己的 entry：夾胸→胸、上斜/平板飛鳥→胸、反向/後飛鳥→肩後。
   '飛鳥': { muscle: 'delts_side', pattern: 'iso', note: 'Howard 2026-09-21 裁決：單寫飛鳥＝肩' },
+
+  // ── ⭐ 2026-11-30 Howard 口徑：動作庫跟這張表判法不同的名字，維持接動作庫「之前」的結果 ──
+  // 動作庫（data/libraries/exercises.json）把這幾個掛在別的部位（傳統硬舉＝背、壺鈴硬舉／後退弓箭步＝臀、
+  // 窄握槓鈴臥推＝三頭、寬握水平划船＝肩後），但統計口徑以 Howard 為準 → 在這裡寫死，exact 比對永遠贏過動作庫。
+  // entry 直接複製改前會命中的那筆（含 also）。
+  '傳統硬舉': { muscle: 'hamstrings', also: ['glutes', 'back', 'traps'], pattern: 'hinge' }, // ＝「硬舉」
+  // 壺鈴硬舉：改前是子字串命中「硬舉」（含 traps），不是「kb硬舉」（沒 traps）→ 照改前，維持結果完全不變
+  '壺鈴硬舉': { muscle: 'hamstrings', also: ['glutes', 'back', 'traps'], pattern: 'hinge' }, // ＝「硬舉」
+  '後退弓箭步': { muscle: 'quads', also: ['glutes'], pattern: 'lunge' }, // ＝「弓箭步」
+  '窄握槓鈴臥推': { muscle: 'chest', also: ['delts_front', 'triceps'], pattern: 'h_push' }, // ＝「臥推」
+  '寬握水平划船（上背）': { muscle: 'back', also: ['biceps'], pattern: 'h_pull' }, // ＝「划船」
+  // 箱跳：增強式，跟「原地彈跳」一致不算肌肥大組數（動作庫給 quads/squat，部位照它、只關掉算量）
+  '箱跳': { muscle: 'quads', pattern: 'squat', volume: false, note: '增強式（plyometric），不當肌肥大量算' },
 }
 
 /** 正規化：全形→半形、去空白、小寫。查表兩邊都要過這支。 */

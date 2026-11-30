@@ -16,9 +16,18 @@ import {
  *   4. 有變的名字全部點名登記在 CHANGED（只會是原本走 substring 或 null 的）
  */
 
+/**
+ * ⭐ 2026-11-30 Howard 口徑：接動作庫時一起補進 map 的 key（動作庫判法不同、要維持改前結果的 5 個＋箱跳不計量）。
+ * 改前的 map 沒有它們 → legacy 基準要排除，才是真正的「改前」。
+ */
+const ADDED_WITH_LIBRARY = new Set(['傳統硬舉', '壺鈴硬舉', '後退弓箭步', '窄握槓鈴臥推', '寬握水平划船（上背）', '箱跳'])
+const KEEP_LEGACY = ['傳統硬舉', '壺鈴硬舉', '後退弓箭步', '窄握槓鈴臥推', '寬握水平划船（上背）']
+
 // ─── 改前實作快照（不要改這段）─────────────────────────────
 const L_INDEX: Record<string, ExerciseEntry> = Object.fromEntries(
-  Object.entries(EXERCISE_MUSCLE_MAP).map(([k, v]) => [normalizeExerciseName(k), v]),
+  Object.entries(EXERCISE_MUSCLE_MAP)
+    .filter(([k]) => !ADDED_WITH_LIBRARY.has(k))
+    .map(([k, v]) => [normalizeExerciseName(k), v]),
 )
 const L_KEYS_BY_LEN = Object.keys(L_INDEX).sort((a, b) => b.length - a.length)
 const L_VOLUME_NEGATING = ['空槓', '徒手', 'pvc', '滾筒放鬆']
@@ -113,15 +122,12 @@ const CHANGED: Record<string, [string, string]> = {
   '繩索拉穿': ['null', 'glutes/hinge'],
   '臀橋': ['null', 'glutes/hinge'],
   '登階': ['null', 'quads/lunge'],
-  '箱跳': ['null', 'quads/squat'],
+  // 箱跳：map 寫死（Howard 口徑：增強式跟原地彈跳一致，不算肌肥大組數）
+  '箱跳': ['null', 'quads/squat 不計量'],
   '雪橇推': ['null', 'quads/carry'],
   // ── 原本靠子字串猜、動作庫判的部位或 pattern 不一樣 ──
-  '傳統硬舉': ['hamstrings/hinge also:glutes,back,traps', 'back/hinge'],
-  '壺鈴硬舉': ['hamstrings/hinge also:glutes,back,traps', 'glutes/hinge'],
-  '後退弓箭步': ['quads/lunge also:glutes', 'glutes/lunge'],
-  '窄握槓鈴臥推': ['chest/h_push also:delts_front,triceps', 'triceps/h_push'],
+  // （傳統硬舉／壺鈴硬舉／後退弓箭步／窄握槓鈴臥推／寬握水平划船（上背）＝ Howard 口徑維持改前，不在這裡）
   '三頭撐體': ['triceps/iso', 'triceps/h_push'],
-  '寬握水平划船（上背）': ['back/h_pull also:biceps', 'delts_rear/h_pull'],
   '槓鈴直立划船': ['back/h_pull also:biceps', 'delts_side/iso'],
   '繩索直立划船': ['back/h_pull also:biceps', 'delts_side/iso also:traps'],
   '腕彎舉': ['biceps/iso', 'forearms/iso'],
@@ -129,10 +135,26 @@ const CHANGED: Record<string, [string, string]> = {
 }
 
 describe('動作庫接進 resolveExercise：相容性', () => {
-  it('1. EXERCISE_MUSCLE_MAP 每個 key 的結果跟改前完全相同', () => {
+  it('1. EXERCISE_MUSCLE_MAP 每個（改前就有的）key 的結果跟改前完全相同', () => {
     for (const k of Object.keys(EXERCISE_MUSCLE_MAP)) {
+      if (ADDED_WITH_LIBRARY.has(k)) continue
       expect(resolveExercise(k), k).toEqual(legacyResolve(k))
     }
+  })
+
+  it('1b. Howard 口徑：動作庫判法不同的 5 個維持改前結果（entry 全欄位相同）；箱跳不計量', () => {
+    for (const n of KEEP_LEGACY) {
+      const before = legacyResolve(n)
+      expect(before?.how, n).toBe('substring')
+      expect(resolveExercise(n)?.entry, n).toEqual(before!.entry)
+      expect(resolveExercise(n)?.how, n).toBe('exact')
+    }
+    expect(resolveExercise('傳統硬舉')?.entry).toEqual(EXERCISE_MUSCLE_MAP['硬舉'])
+    expect(resolveExercise('壺鈴硬舉')?.entry.muscle).toBe('hamstrings')
+    const box = resolveExercise('箱跳')!.entry
+    expect(box.volume).toBe(false)
+    expect(countsAsVolume(box)).toBe(false)
+    expect(countsAsVolume(resolveExercise('原地彈跳')!.entry)).toBe(false)
   })
 
   it('2. 既有測試裡的動作名結果不變（含「單腳站提踵」「空槓過頭深蹲」）', () => {
@@ -158,7 +180,7 @@ describe('動作庫接進 resolveExercise：相容性', () => {
       const after = resolveExercise(n)
       if (JSON.stringify(before?.entry ?? null) === JSON.stringify(after?.entry ?? null)) continue
       expect(before === null || before.how === 'substring', n).toBe(true)
-      expect(after?.how, n).toBe('library')
+      expect(after?.how, n).toBe(ADDED_WITH_LIBRARY.has(n) ? 'exact' : 'library')
       diff[n] = [summarize(before), summarize(after)]
     }
     expect(diff).toEqual(CHANGED)
