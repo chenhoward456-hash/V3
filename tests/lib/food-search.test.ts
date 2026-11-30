@@ -3,7 +3,7 @@ import foodsData from '@/data/libraries/foods-tfda.json'
 import exercisesData from '@/data/libraries/exercises.json'
 import commonData from '@/data/libraries/food-common.json'
 import unitsData from '@/data/libraries/food-units.json'
-import {
+import { normalizeFoodText,
   searchFoods,
   type CommonFoodGroup,
   type FoodUnit,
@@ -55,7 +55,7 @@ describe('D5 數量 ±', () => {
 
 describe('D11 常見外食（估算）', () => {
   it('15 筆、id 不跟食藥署撞、每筆都有一個「常見外食估算」單位；kcal＝P4C4F9（不會被標待確認）', () => {
-    expect(EATOUT_FOODS).toHaveLength(15)
+    expect(EATOUT_FOODS).toHaveLength(119)
     const tfdaIds = new Set(FOODS.map(x => x.id))
     for (const e of EATOUT_FOODS) {
       expect(tfdaIds.has(e.id), e.id).toBe(false)
@@ -160,8 +160,8 @@ describe('searchFoods', () => {
 describe('常用名對照置頂（food-common.json）', () => {
   const s = (q: string) => searchFoods(FOODS, q, undefined, COMMON)
 
-  it('104 組、ids 都存在於食物庫', () => {
-    expect(COMMON).toHaveLength(104)
+  it('116 組、ids 都存在於食物庫', () => {
+    expect(COMMON).toHaveLength(116)
     const ids = new Set(FOODS.map(x => x.id))
     for (const g of COMMON) for (const id of g.ids) expect(ids.has(id)).toBe(true)
   })
@@ -179,6 +179,48 @@ describe('常用名對照置頂（food-common.json）', () => {
     expect(new Set(r.map(x => x.id)).size).toBe(r.length)
     expect(r.length).toBeLessThanOrEqual(20)
     expect(s('肉').length).toBe(20)
+  })
+
+  it('2026-12-01 擴充：貝果、厚片、低脂鮮奶、粿條、黑輪都搜得到', () => {
+    const all = [...FOODS, ...EATOUT_FOODS]
+    const s2 = (q: string) => searchFoods(all, q, undefined, COMMON)
+    expect(s2('貝果')[0]).toMatchObject({ name: '原味貝果', estimated: true })
+    expect(s2('bagel')[0]).toMatchObject({ name: '原味貝果' })
+    expect(s2('厚片').map(x => x.name)).toContain('奶油厚片')
+    expect(s2('低脂鮮奶')[0]).toMatchObject({ id: 'L0106101', commonLabel: '低脂鮮奶' })
+    expect(s2('粿條')[0]).toMatchObject({ id: 'R1100701' })
+    expect(s2('黑輪')[0]).toMatchObject({ id: 'R6700401' })
+    // 俗名是一個一個的字串（不是整串黏在一起）
+    for (const e of EATOUT_FOODS) for (const x of e.aliases) expect(x).not.toMatch(/["',]/)
+    expect(s2('珍奶')[0]).toMatchObject({ commonLabel: '珍珠奶茶' })
+    // 不產生重複 id
+    expect(new Set(all.map(x => x.id)).size).toBe(all.length)
+  })
+
+  it('同義字雙向比對：奶／乳、吐司／土司、起司／起士／乾酪、番／蕃（不改資料原名）', () => {
+    const all = [...FOODS, ...EATOUT_FOODS]
+    const s2 = (q: string) => searchFoods(all, q, undefined, COMMON)
+    expect(normalizeFoodText('低脂鮮奶')).toBe(normalizeFoodText('低脂鮮乳'))
+    expect(normalizeFoodText('起士')).toBe(normalizeFoodText('乾酪'))
+    expect(searchFoods(FOODS, '低脂鮮奶').map(x => x.name)).toContain('低脂鮮乳')
+    expect(searchFoods(FOODS, '全脂鮮奶').map(x => x.name)).toContain('全脂鮮乳平均值')
+    expect(s2('土司').map(x => x.name)).toEqual(expect.arrayContaining(['土司', '鮪魚蛋吐司']))
+    expect(s2('吐司').map(x => x.name)).toEqual(expect.arrayContaining(['土司', '鮪魚蛋吐司']))
+    expect(searchFoods(FOODS, '起士').map(x => x.name)).toContain('切片乾酪')
+    expect(s2('起士蛋吐司')[0]).toMatchObject({ name: '起司蛋吐司' })
+    expect(searchFoods(FOODS, '蕃茄').map(x => x.name).some(n => n.includes('番茄'))).toBe(true)
+    expect(searchFoods(FOODS, '番薯餅').map(x => x.name)).toContain('蕃薯餅')
+    // 回傳的名稱維持資料原名
+    expect(searchFoods(FOODS, '低脂鮮奶')[0].name).toBe('低脂鮮乳')
+  })
+
+  it('同樣靠俗名命中時，常見外食估算排在食藥署前面：青菜→燙青菜、壽司→握壽司', () => {
+    const all = [...FOODS, ...EATOUT_FOODS]
+    const s2 = (q: string) => searchFoods(all, q, undefined, COMMON)
+    expect(s2('青菜').slice(0, 2).map(x => x.name)).toEqual(['燙青菜', '炒青菜'])
+    expect(s2('壽司')[0].name).toContain('握壽司')
+    // 名稱本身完全相符的食藥署品項仍在前（鬆餅 不被 格子鬆餅 搶走）
+    expect(s2('鬆餅')[0].name).toBe('鬆餅')
   })
 
   it('擴充後的日常用語：吐司、麵、蚵仔、台灣鯛、核桃、豆漿', () => {
