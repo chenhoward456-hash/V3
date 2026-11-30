@@ -68,7 +68,10 @@ describe('NutritionToday ③', () => {
     expect(screen.getByRole('button', { name: /照目標吃完了？/ })).toBeInTheDocument()
   })
 
-  it('記一餐：PATCH mode add，欄位跟首頁記一餐一樣', async () => {
+  // GET（每餐明細、常用餐、自訂食物）不算寫入
+  const writes = () => calls.filter(c => c.init?.method && c.init.method !== 'GET')
+
+  it('記一餐（只打三格）：POST /api/meal-entries 一列「手動輸入」，合計＝畫面', async () => {
     const { onMutate } = renderCard()
     fireEvent.click(screen.getByRole('button', { name: '＋ 記一餐' }))
     fireEvent.change(screen.getByLabelText(/蛋白質/, { selector: 'input' }), { target: { value: '45' } })
@@ -77,26 +80,31 @@ describe('NutritionToday ③', () => {
     expect(screen.getByText('518')).toBeInTheDocument() // 45*4+80*4+2*9
     fireEvent.click(screen.getByRole('button', { name: '記下這餐' }))
     await waitFor(() => expect(onMutate).toHaveBeenCalled())
-    const body = JSON.parse(String(calls[0].init.body))
-    expect(calls[0].init.method).toBe('PATCH')
-    expect(body).toEqual({ clientId: 'code-1', date: '2026-11-30', mode: 'add', protein_grams: 45, carbs_grams: 80, fat_grams: 2, calories: 518 })
+    const [w] = writes()
+    expect(w.url).toBe('/api/meal-entries')
+    expect(w.init.method).toBe('POST')
+    expect(JSON.parse(String(w.init.body))).toEqual({
+      clientId: 'code-1', date: '2026-11-30', source: 'manual',
+      items: [{ name: '手動輸入', grams: null, protein_g: 45, carb_g: 80, fat_g: 2 }],
+    })
+    expect(mockShowToast).toHaveBeenCalledWith('記好了：這餐 518 kcal', 'success')
   })
 
   it('compliant 一鍵回答：POST，沒照計畫＋原因寫進 note 前綴（同 NutritionLog）', async () => {
     renderCard()
     fireEvent.click(screen.getByRole('button', { name: '沒有' }))
     fireEvent.click(screen.getByRole('button', { name: '外食' }))
-    await waitFor(() => expect(calls.length).toBe(1))
-    expect(calls[0].init.method).toBe('POST')
-    expect(JSON.parse(String(calls[0].init.body))).toEqual({ clientId: 'code-1', date: '2026-11-30', compliant: false, note: '[外食] ' })
+    await waitFor(() => expect(writes().length).toBe(1))
+    expect(writes()[0].init.method).toBe('POST')
+    expect(JSON.parse(String(writes()[0].init.body))).toEqual({ clientId: 'code-1', date: '2026-11-30', compliant: false, note: '[外食] ' })
   })
 
   it('補記過去日子：送出的 date 是那天；飲水 +250 走 PATCH add', async () => {
     renderCard({ date: '2026-11-28', isToday: false })
     expect(screen.getByText('11/28還能吃')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '＋ 250 ml' }))
-    await waitFor(() => expect(calls.length).toBe(1))
-    expect(JSON.parse(String(calls[0].init.body))).toEqual({ clientId: 'code-1', date: '2026-11-28', mode: 'add', water_ml: 250 })
+    await waitFor(() => expect(writes().length).toBe(1))
+    expect(JSON.parse(String(writes()[0].init.body))).toEqual({ clientId: 'code-1', date: '2026-11-28', mode: 'add', water_ml: 250 })
   })
 
   it('simple_mode：只看熱量＋記一餐（不畫三大營養素）', () => {

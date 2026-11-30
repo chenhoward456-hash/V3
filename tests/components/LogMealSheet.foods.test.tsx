@@ -5,7 +5,7 @@ import '@testing-library/jest-dom/vitest'
 import NutritionToday from '@/components/client/nutrition/NutritionToday'
 import { resolveDayTargets } from '@/lib/nutrition-day-targets'
 
-// ④ 記一餐＋搜尋食物：加兩樣食物 → 三格數字正確；送出的 PATCH payload 欄位跟改版前一樣
+// ④ 記一餐＋搜尋食物：加兩樣食物 → 三格數字正確；送出 POST /api/meal-entries 每樣一列、合計＝畫面
 
 const mockShowToast = vi.fn()
 vi.mock('@/components/ui/Toast', () => ({ useToast: () => ({ showToast: mockShowToast }) }))
@@ -46,6 +46,17 @@ function renderCard() {
 
 const input = (label: RegExp) => screen.getByLabelText(label, { selector: 'input' }) as HTMLInputElement
 
+/** 送出的 POST /api/meal-entries body */
+const mealPosts = () =>
+  calls.filter(c => c.url === '/api/meal-entries' && c.init?.method === 'POST').map(c => JSON.parse(String(c.init!.body)))
+
+function expectSumEquals(items: { protein_g: number; carb_g: number; fat_g: number }[], screenVals: { protein: number; carbs: number; fat: number }) {
+  const s = items.reduce((a, it) => ({ p: a.p + it.protein_g, c: a.c + it.carb_g, f: a.f + it.fat_g }), { p: 0, c: 0, f: 0 })
+  expect(s.p).toBeCloseTo(screenVals.protein, 5)
+  expect(s.c).toBeCloseTo(screenVals.carbs, 5)
+  expect(s.f).toBeCloseTo(screenVals.fat, 5)
+}
+
 async function addFood(q: string, pick: string, grams?: number) {
   fireEvent.change(screen.getByRole('searchbox', { name: '搜尋食物' }), { target: { value: q } })
   fireEvent.click(await screen.findByRole('button', { name: new RegExp(pick.replace(/[()]/g, '\\$&')) }))
@@ -69,7 +80,7 @@ describe('LogMealSheet 搜尋食物', () => {
     }) as any
   })
 
-  it('加白飯 150g＋雞胸 100g → 三格是兩樣相加；PATCH payload 欄位不變', async () => {
+  it('加白飯 150g＋雞胸 100g → 三格是兩樣相加；POST 每樣一列', async () => {
     const { onMutate } = renderCard()
     expect(screen.getByText('營養資料來源：衛生福利部食品藥物管理署')).toHaveClass('text-xs')
 
@@ -99,12 +110,17 @@ describe('LogMealSheet 搜尋食物', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '記下這餐' }))
     await waitFor(() => expect(onMutate).toHaveBeenCalled())
-    const patches = calls.filter(c => c.init?.method === 'PATCH')
-    expect(patches).toHaveLength(1)
-    expect(patches[0].url).toBe('/api/nutrition-logs')
-    expect(JSON.parse(String(patches[0].init!.body))).toEqual({
-      clientId: 'code-1', date: '2026-11-30', mode: 'add', protein_grams: 28, carbs_grams: 62.1, fat_grams: 2.4, calories: 382,
+    expect(calls.filter(c => c.init?.method === 'PATCH')).toHaveLength(0)
+    const posts = mealPosts()
+    expect(posts).toHaveLength(1)
+    expect(posts[0]).toEqual({
+      clientId: 'code-1', date: '2026-11-30', source: 'search',
+      items: [
+        { name: '白飯', grams: 150, protein_g: 4.7, carb_g: 61.5, fat_g: 0.5 },
+        { name: '去皮清肉(肉雞)', grams: 100, protein_g: 23.3, carb_g: 0.6, fat_g: 1.9 },
+      ],
     })
+    expectSumEquals(posts[0].items, { protein: 28, carbs: 62.1, fat: 2.4 })
   })
 
   it('移除一樣食物＝從三格扣回去', async () => {
@@ -160,10 +176,31 @@ function mockLocalStorage() {
   return { store, ls }
 }
 
+/** 假的 /api/custom-foods（DB 版）：GET 回清單、POST 新增（回 DB 欄位格式）、DELETE 刪 */
+let serverFoods: Record<string, any>[] = []
+let foodSeq = 0
+function customFoodsApi(u: string, init?: RequestInit) {
+  const method = init?.method ?? 'GET'
+  if (method === 'GET') return { ok: true, json: async () => ({ success: true, data: { foods: serverFoods } }) }
+  const body = JSON.parse(String(init!.body))
+  if (method === 'POST') {
+    const rows = body.foods.map((f: any) => ({
+      id: `db-${++foodSeq}`, name: f.name, serving_g: f.servingG ?? null, protein_g: f.protein, carbs_g: f.carbs, fat_g: f.fat, kcal: f.kcal ?? null,
+      created_at: new Date().toISOString(),
+    }))
+    serverFoods = [...rows, ...serverFoods]
+    return { ok: true, json: async () => ({ success: true, data: { foods: rows } }) }
+  }
+  serverFoods = serverFoods.filter(f => f.id !== body.id)
+  return { ok: true, json: async () => ({ success: true, data: { id: body.id } }) }
+}
+
 describe('LogMealSheet 份量單位與自訂食物', () => {
   let ls: ReturnType<typeof mockLocalStorage>
   beforeEach(() => {
     calls = []
+    serverFoods = []
+    foodSeq = 0
     mockShowToast.mockReset()
     ls = mockLocalStorage()
     globalThis.fetch = vi.fn(async (url: any, init?: RequestInit) => {
@@ -174,13 +211,14 @@ describe('LogMealSheet 份量單位與自訂食物', () => {
         const foods = q.includes('白飯') ? [RICE_U] : q.includes('豆腐') ? [TOFU_U] : q.includes('雞胸') ? [CHICKEN] : []
         return { ok: true, json: async () => ({ foods }) } as any
       }
+      if (u.startsWith('/api/custom-foods')) return customFoodsApi(u, init) as any
       return { ok: true, json: async () => ({ success: true }) } as any
     }) as any
   })
 
   const search = (q: string) => fireEvent.change(screen.getByRole('searchbox', { name: '搜尋食物' }), { target: { value: q } })
 
-  it('白飯預設 1 碗 → ＋0.5 → 1.5 碗＝240g；加入後三格＝240g 換算；PATCH payload 欄位不變', async () => {
+  it('白飯預設 1 碗 → ＋0.5 → 1.5 碗＝240g；加入後三格＝240g 換算；POST 一列 240g', async () => {
     const { onMutate } = renderCard()
     search('白飯')
     fireEvent.click(await screen.findByRole('button', { name: /^白飯/ }))
@@ -205,12 +243,11 @@ describe('LogMealSheet 份量單位與自訂食物', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '記下這餐' }))
     await waitFor(() => expect(onMutate).toHaveBeenCalled())
-    const patches = calls.filter(c => c.init?.method === 'PATCH')
-    expect(patches).toHaveLength(1)
+    const posts = mealPosts()
+    expect(posts).toHaveLength(1)
+    expect(posts[0].items).toEqual([{ name: '白飯', grams: 240, protein_g: 7.4, carb_g: 98.4, fat_g: 0.7 }])
     // 7.4*4 + 98.4*4 + 0.7*9 = 429.5 → kcalOf 四捨五入
-    const body = JSON.parse(String(patches[0].init!.body))
-    expect(Object.keys(body).sort()).toEqual(['calories', 'carbs_grams', 'clientId', 'date', 'fat_grams', 'mode', 'protein_grams'])
-    expect(body).toMatchObject({ clientId: 'code-1', date: '2026-11-30', mode: 'add', protein_grams: 7.4, carbs_grams: 98.4, fat_grams: 0.7 })
+    expect(mockShowToast).toHaveBeenCalledWith('記好了：這餐 430 kcal', 'success')
   })
 
   it('數量下限 0.5；切「用克數」仍是原本的克數輸入；清單顯示「白飯 120g」', async () => {
@@ -247,11 +284,11 @@ describe('LogMealSheet 份量單位與自訂食物', () => {
     expect(screen.getByText('約')).toHaveClass('text-xs')
   })
 
-  it('自訂食物：新增 → 存 localStorage → 再搜得到、排最前並標「我的」→ 1.5 份加入三格正確 → PATCH 欄位不變', async () => {
+  it('自訂食物：新增 → POST /api/custom-foods → 再搜得到、排最前並標「我的」→ 1.5 份加入三格正確 → 送出合計＝畫面', async () => {
     const { onMutate } = renderCard()
     search('蛋白棒')
     fireEvent.click(await screen.findByRole('button', { name: '找不到？自己新增' }))
-    expect(screen.getByText('目前只存在這支手機，換手機不會帶過去')).toHaveClass('text-xs')
+    expect(screen.getByText('存在你的帳號，換手機也找得到')).toHaveClass('text-xs')
     expect((screen.getByLabelText('名稱') as HTMLInputElement).value).toBe('蛋白棒')
     const save = screen.getByRole('button', { name: '存起來並選用' })
     expect(save).toBeDisabled()
@@ -261,13 +298,15 @@ describe('LogMealSheet 份量單位與自訂食物', () => {
     expect(save).toBeEnabled()
     fireEvent.click(save)
 
-    const stored = JSON.parse(ls.store.get('v3:customFoods:code-1')!)
-    expect(stored).toHaveLength(1)
-    // kcal 留空 → 20*4 + 22.5*4 + 7*9 = 233
-    expect(stored[0]).toMatchObject({ name: '蛋白棒', servingG: null, protein: 20, carbs: 22.5, fat: 7, kcal: 233 })
-
     // 存完直接選用：單位只有「1 份」，沒填克數就沒有「用克數」
-    expect(screen.getByRole('button', { name: '1 份' })).toHaveAttribute('aria-pressed', 'true')
+    expect(await screen.findByRole('button', { name: '1 份' })).toHaveAttribute('aria-pressed', 'true')
+    const cfPosts = calls.filter(c => c.url === '/api/custom-foods' && c.init?.method === 'POST')
+    expect(cfPosts).toHaveLength(1)
+    expect(JSON.parse(String(cfPosts[0].init!.body))).toEqual({
+      clientId: 'code-1', foods: [{ name: '蛋白棒', servingG: null, protein: 20, carbs: 22.5, fat: 7, kcal: null }],
+    })
+    // 不再寫手機 localStorage
+    expect(ls.store.get('v3:customFoods:code-1')).toBeUndefined()
     expect(screen.queryByRole('button', { name: '用克數' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '加入這餐' }))
     expect(input(/蛋白質/).value).toBe('20')
@@ -277,6 +316,8 @@ describe('LogMealSheet 份量單位與自訂食物', () => {
     const rows = await screen.findAllByRole('button', { name: /蛋白棒/ })
     const mine = rows.find(r => within(r).queryByText('我的'))!
     expect(mine).toBeInTheDocument()
+    // kcal 留空 → 前端用 20*4 + 22.5*4 + 7*9 = 233 補
+    expect(within(mine).getByText(/233 kcal/)).toBeInTheDocument()
     fireEvent.click(mine)
     fireEvent.click(screen.getByRole('button', { name: '數量加 0.5' }))
     fireEvent.click(screen.getByRole('button', { name: '加入這餐' }))
@@ -289,12 +330,15 @@ describe('LogMealSheet 份量單位與自訂食物', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '記下這餐' }))
     await waitFor(() => expect(onMutate).toHaveBeenCalled())
-    const patches = calls.filter(c => c.init?.method === 'PATCH')
-    expect(patches).toHaveLength(1)
+    const posts = mealPosts()
+    expect(posts).toHaveLength(1)
+    expect(posts[0].items).toEqual([
+      { name: '蛋白棒', grams: null, protein_g: 20, carb_g: 22.5, fat_g: 7 },
+      { name: '蛋白棒', grams: null, protein_g: 30, carb_g: 33.8, fat_g: 10.5 },
+    ])
+    expectSumEquals(posts[0].items, { protein: 50, carbs: 56.3, fat: 17.5 })
     // 50*4 + 56.3*4 + 17.5*9 = 582.7 → 583
-    expect(JSON.parse(String(patches[0].init!.body))).toEqual({
-      clientId: 'code-1', date: '2026-11-30', mode: 'add', protein_grams: 50, carbs_grams: 56.3, fat_grams: 17.5, calories: 583,
-    })
+    expect(mockShowToast).toHaveBeenCalledWith('記好了：這餐 583 kcal', 'success')
   })
 
   it('自訂食物有填每份克數 → 可切克數；「⋯」刪除（confirm）', async () => {
@@ -308,7 +352,7 @@ describe('LogMealSheet 份量單位與自訂食物', () => {
     fireEvent.change(screen.getByLabelText('脂肪 g'), { target: { value: '20' } })
     fireEvent.change(screen.getByLabelText('kcal'), { target: { value: '800' } })
     fireEvent.click(screen.getByRole('button', { name: '存起來並選用' }))
-    expect(screen.getByRole('button', { name: '1 份 400g' })).toHaveAttribute('aria-pressed', 'true')
+    expect(await screen.findByRole('button', { name: '1 份 400g' })).toHaveAttribute('aria-pressed', 'true')
     fireEvent.click(screen.getByRole('button', { name: '用克數' }))
     fireEvent.click(screen.getByRole('button', { name: '200g' }))
     fireEvent.click(screen.getByRole('button', { name: '加入這餐' }))
@@ -318,20 +362,29 @@ describe('LogMealSheet 份量單位與自訂食物', () => {
 
     search('便當')
     const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
+    const deletes = () => calls.filter(c => c.url === '/api/custom-foods' && c.init?.method === 'DELETE')
     fireEvent.click(await screen.findByRole('button', { name: '刪除 雞腿便當' }))
-    expect(JSON.parse(ls.store.get('v3:customFoods:code-1')!)).toHaveLength(1)
+    expect(deletes()).toHaveLength(0)
+    expect(serverFoods).toHaveLength(1)
     fireEvent.click(screen.getByRole('button', { name: '刪除 雞腿便當' }))
     expect(confirm).toHaveBeenCalledTimes(2)
-    expect(JSON.parse(ls.store.get('v3:customFoods:code-1')!)).toHaveLength(0)
+    await waitFor(() => expect(deletes()).toHaveLength(1))
+    expect(JSON.parse(String(deletes()[0].init!.body))).toEqual({ clientId: 'code-1', id: 'db-1' })
+    expect(serverFoods).toHaveLength(0)
     expect(screen.queryByRole('button', { name: '刪除 雞腿便當' })).not.toBeInTheDocument()
     confirm.mockRestore()
   })
 
-  it('localStorage JSON 壞掉 → 當空，不會炸', async () => {
+  it('開啟時從帳號 GET 自訂食物，搜得到；舊 localStorage JSON 壞掉 → 當空、不上傳、不會炸', async () => {
+    serverFoods = [{ id: 'db-9', name: '燕麥奶', serving_g: 250, protein_g: 2.5, carbs_g: 16, fat_g: 3.8, kcal: null, created_at: '2026-11-29T00:00:00Z' }]
     ls.store.set('v3:customFoods:code-1', '{not json')
     renderCard()
+    await waitFor(() => expect(calls.some(c => c.url === '/api/custom-foods?clientId=code-1')).toBe(true))
+    search('燕麥')
+    const row = await screen.findByRole('button', { name: /^燕麥奶/ })
+    expect(within(row).getByText('我的')).toBeInTheDocument()
+    expect(calls.filter(c => c.url === '/api/custom-foods' && c.init?.method === 'POST')).toHaveLength(0)
     search('白飯')
     expect(await screen.findByRole('button', { name: /^白飯/ })).toBeInTheDocument()
-    expect(screen.queryByText('我的')).not.toBeInTheDocument()
   })
 })

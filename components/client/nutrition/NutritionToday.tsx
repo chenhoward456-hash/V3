@@ -1,18 +1,50 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { MoreHorizontal } from 'lucide-react'
 import { useToast } from '@/components/ui/Toast'
 import { getLocalDateStr } from '@/lib/date-utils'
 import { type DayTargets, kcalOf, dayAdherence } from '@/lib/nutrition-day-targets'
-import LogMealSheet from './LogMealSheet'
+import { sumMealItems } from '@/lib/meal-items'
+import LogMealSheet, { type MealSubmit } from './LogMealSheet'
 
 /**
  * ③ 飲食・今天（計畫分頁）。取代計畫頁的 NutritionLog；首頁 TodayNutritionIntake 不動。
  * 保留 NutritionLog 的能力：補記過去日子（date）、備註、水、鈉（Peak Week）、沒達標原因、粗估。
  * compliant 維持學員自答（Howard 2026-11-30）：數字先記，題目放卡片底部一鍵回答，寫法跟 NutritionLog 一樣（POST）。
  * 「照目標吃完」保留但收在次要文字連結（Howard 2026-11-30）。
- * 寫入一律走現有 API：記一餐 PATCH add、跟昨天一樣／照目標／粗估 PATCH set、水 PATCH add、鈉／compliant／備註 POST（只帶要改的欄位）。
+ * 寫入：記一餐 POST /api/meal-entries（明細＋伺服器把合計加進總數）；跟昨天一樣／照目標／粗估 PATCH set、
+ * 水 PATCH add、鈉／compliant／備註 POST（只帶要改的欄位）。
+ * 「X 記了」清單：GET /api/meal-entries 的明細依 eaten_at 分組成一餐一張卡；總數比明細多的（舊資料、LINE、
+ * 拉桿、照目標一鍵記）收在最後一列「其他（未逐筆記錄）」，只顯示正差額。
  */
+
+type MealEntry = {
+  id: string
+  eaten_at: string
+  name: string
+  grams: number | null
+  kcal: number | null
+  protein_g: number | null
+  carb_g: number | null
+  fat_g: number | null
+}
+type Totals = { protein_grams: number | null; carbs_grams: number | null; fat_grams: number | null; calories: number | null }
+
+const pad2 = (n: number) => String(n).padStart(2, '0')
+const hhmm = (iso: string) => {
+  const d = new Date(iso)
+  return Number.isNaN(d.getTime()) ? '' : `${pad2(d.getHours())}:${pad2(d.getMinutes())}`
+}
+const fmtG = (v: number) => String(Math.round(v * 10) / 10)
+const itemLabel = (e: MealEntry) => (e.grams != null && Number(e.grams) > 0 ? `${e.name} ${fmtG(Number(e.grams))}g` : e.name)
+/** 存成常用的預設名稱：第一個品項＋「等 N 樣」（只有一樣就用它的名字），20 字內 */
+function defaultSavedName(items: { name: string }[]) {
+  if (items.length === 0) return '常用餐'
+  if (items.length === 1) return items[0].name.slice(0, 20)
+  const suffix = `等 ${items.length} 樣`
+  return `${items[0].name.slice(0, 20 - suffix.length)}${suffix}`
+}
 
 const NONCOMPLIANT_REASONS = ['外食', '應酬', '壓力', '沒時間', '其他']
 const REASON_PREFIX = /^\[(外食|應酬|壓力|沒時間|其他)\]\s*/
@@ -108,12 +140,12 @@ export default function NutritionToday({
     })
     if (!res.ok) throw new Error('post failed')
   }
-  const run = async (fn: () => Promise<void>, okMsg: string, onOk?: () => void) => {
+  const run = async <T,>(fn: () => Promise<T>, okMsg: string, onOk?: (v: T) => void) => {
     if (busy) return false
     setBusy(true)
     try {
-      await fn()
-      onOk?.()
+      const v = await fn()
+      onOk?.(v)
       onMutate()
       showToast(okMsg, 'success')
       return true
@@ -125,12 +157,148 @@ export default function NutritionToday({
     }
   }
 
-  const submitMeal = (m: { protein: number; carbs: number; fat: number; calories: number }) =>
+  // ── 每餐明細（meal_entries）──
+  const [meals, setMeals] = useState<{ date: string; list: MealEntry[] } | null>(null)
+  useEffect(() => {
+    let alive = true
+    fetch(`/api/meal-entries?clientId=${encodeURIComponent(clientId)}&date=${encodeURIComponent(date)}`)
+      .then(res => (res.ok ? res.json() : null))
+      .then(json => {
+        if (!alive) return
+        // 抓失敗（null）→ 整個清單不顯示，免得把一整天都當成「其他」
+        const list = json?.data?.entries
+        setMeals(Array.isArray(list) ? { date, list } : null)
+      })
+      .catch(() => { if (alive) setMeals(null) })
+    return () => { alive = false }
+  }, [clientId, date])
+
+  const totalsToEaten = (t: Totals): Eaten => ({
+    ...eaten,
+    protein: n0(t.protein_grams),
+    carbs: n0(t.carbs_grams),
+    fat: n0(t.fat_grams),
+    calories: t.calories != null ? n0(t.calories) : kcalOf(n0(t.protein_grams), n0(t.carbs_grams), n0(t.fat_grams)),
+  })
+
+  const submitMeal = (m: MealSubmit) =>
     run(
-      () => patch({ mode: 'add', protein_grams: m.protein, carbs_grams: m.carbs, fat_grams: m.fat, calories: m.calories }),
+      async () => {
+        const res = await fetch('/api/meal-entries', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ clientId, date, items: m.items, source: m.source }),
+        })
+        if (!res.ok) throw new Error('meal post failed')
+        const json = await res.json().catch(() => null)
+        return json?.data as { entries?: MealEntry[]; totals?: Totals | null } | undefined
+      },
       `記好了：這餐 ${m.calories} kcal`,
-      () => setLocal({ ...eaten, protein: eaten.protein + m.protein, carbs: eaten.carbs + m.carbs, fat: eaten.fat + m.fat, calories: eaten.calories + m.calories })
+      d => {
+        setLocal(d?.totals ? totalsToEaten(d.totals) : { ...eaten, protein: eaten.protein + m.protein, carbs: eaten.carbs + m.carbs, fat: eaten.fat + m.fat, calories: eaten.calories + m.calories })
+        if (Array.isArray(d?.entries)) {
+          const added = d.entries
+          setMeals(prev => (prev && prev.date === date ? { date, list: [...prev.list, ...added] } : prev))
+        }
+      }
     )
+
+  type MealGroup = { eatenAt: string; items: MealEntry[]; sum: ReturnType<typeof sumMealItems> }
+  const mealGroups: MealGroup[] = useMemo(() => {
+    if (!meals || meals.date !== date) return []
+    const map = new Map<string, MealEntry[]>()
+    for (const e of meals.list) {
+      const arr = map.get(e.eaten_at)
+      if (arr) arr.push(e)
+      else map.set(e.eaten_at, [e])
+    }
+    return [...map.entries()]
+      .map(([eatenAt, items]) => ({ eatenAt, items, sum: sumMealItems(items) }))
+      .sort((a, b) => Date.parse(a.eatenAt) - Date.parse(b.eatenAt))
+  }, [meals, date])
+
+  // 總數比明細多（任一欄 >1g 或 >10kcal）→ 最後一列「其他（未逐筆記錄）」；只顯示正差額，絕不顯示負數
+  const other = (() => {
+    if (!meals || meals.date !== date) return null
+    const listed = mealGroups.reduce(
+      (s, g) => ({ protein: s.protein + g.sum.protein, carbs: s.carbs + g.sum.carbs, fat: s.fat + g.sum.fat, kcal: s.kcal + g.sum.kcal }),
+      { protein: 0, carbs: 0, fat: 0, kcal: 0 }
+    )
+    const d = {
+      protein: eaten.protein - listed.protein,
+      carbs: eaten.carbs - listed.carbs,
+      fat: eaten.fat - listed.fat,
+      kcal: eaten.calories - listed.kcal,
+    }
+    if (!(d.protein > 1 || d.carbs > 1 || d.fat > 1 || d.kcal > 10)) return null
+    return {
+      protein: Math.max(0, Math.round(d.protein)),
+      carbs: Math.max(0, Math.round(d.carbs)),
+      fat: Math.max(0, Math.round(d.fat)),
+      kcal: Math.max(0, Math.round(d.kcal)),
+    }
+  })()
+
+  const [menuFor, setMenuFor] = useState<string | null>(null)
+  const [saveDraft, setSaveDraft] = useState<{ eatenAt: string; name: string } | null>(null)
+
+  const deleteMeal = async (g: MealGroup) => {
+    if (!window.confirm(`刪除這餐（${g.items.map(itemLabel).join('、')}）？`)) return
+    setMenuFor(null)
+    await run(
+      async () => {
+        const res = await fetch('/api/meal-entries', {
+          method: 'DELETE',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ clientId, date, eatenAt: g.eatenAt }),
+        })
+        if (!res.ok) throw new Error('meal delete failed')
+        const json = await res.json().catch(() => null)
+        return json?.data as { totals?: Totals | null } | undefined
+      },
+      '已刪除這餐',
+      d => {
+        const sub = (a: number, b: number) => Math.max(0, Math.round((a - b) * 100) / 100)
+        setLocal(d?.totals
+          ? totalsToEaten(d.totals)
+          : { ...eaten, protein: sub(eaten.protein, g.sum.protein), carbs: sub(eaten.carbs, g.sum.carbs), fat: sub(eaten.fat, g.sum.fat), calories: sub(eaten.calories, g.sum.kcal) })
+        setMeals(prev => (prev ? { ...prev, list: prev.list.filter(e => e.eaten_at !== g.eatenAt) } : prev))
+      }
+    )
+  }
+
+  const saveAsCommon = async (g: MealGroup, name: string) => {
+    const nm = name.trim()
+    if (!nm || nm.length > 20 || busy) return
+    setBusy(true)
+    try {
+      const res = await fetch('/api/saved-meals', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          clientId,
+          name: nm,
+          items: g.items.map(e => ({
+            name: e.name,
+            grams: e.grams != null ? Number(e.grams) : null,
+            protein_g: n0(e.protein_g), carb_g: n0(e.carb_g), fat_g: n0(e.fat_g),
+            kcal: e.kcal != null ? Number(e.kcal) : null,
+          })),
+        }),
+      })
+      if (!res.ok) {
+        const json = await res.json().catch(() => null)
+        showToast(res.status === 409 && json?.error ? json.error : '沒存進去，檢查一下網路再試一次', 'error')
+        return
+      }
+      setSaveDraft(null)
+      showToast(`已存成常用「${nm}」，記一餐時點一下就帶入`, 'success')
+    } catch {
+      showToast('沒存進去，檢查一下網路再試一次', 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
 
   const setDay = (p: number, c: number, f: number, msg: string) => {
     const kcal = kcalOf(p, c, f)
@@ -313,6 +481,85 @@ export default function NutritionToday({
             {dayWord}照目標吃完了？一鍵記成目標值
           </button>
         </p>
+      )}
+
+      {/* X 記了：一餐一張小卡＋最後的「其他（未逐筆記錄）」 */}
+      {(mealGroups.length > 0 || other) && (
+        <section aria-label={`${dayWord}記了`} className="mt-4">
+          <h3 className="text-[15px] font-bold text-slate-900 mx-1 mb-2">{dayWord}記了</h3>
+          <ul className="space-y-2">
+            {mealGroups.map(g => {
+              const open = menuFor === g.eatenAt
+              const drafting = saveDraft?.eatenAt === g.eatenAt
+              return (
+                <li key={g.eatenAt} className="bg-white border border-slate-200 rounded-2xl pl-4 pr-1 py-2.5">
+                  <div className="flex items-start gap-1">
+                    <div className="min-w-0 flex-1 pt-0.5">
+                      <div className="flex items-baseline gap-2 tabular-nums">
+                        <span className="text-[13px] text-text-3">{hhmm(g.eatenAt)}</span>
+                        <b className="text-[15px] font-semibold text-slate-900">{Math.round(g.sum.kcal).toLocaleString()} kcal</b>
+                      </div>
+                      <p className="text-sm text-slate-700 truncate">{g.items.map(itemLabel).join('、')}</p>
+                      {!simpleMode && <p className="text-xs text-text-3 tabular-nums">P {fmtG(g.sum.protein)} · C {fmtG(g.sum.carbs)} · F {fmtG(g.sum.fat)}</p>}
+                    </div>
+                    <button
+                      type="button"
+                      aria-label={`${hhmm(g.eatenAt)} 這餐的選項`}
+                      aria-expanded={open}
+                      onClick={() => { setMenuFor(open ? null : g.eatenAt); setSaveDraft(null) }}
+                      className="w-11 h-11 shrink-0 inline-flex items-center justify-center text-text-3"
+                    >
+                      <MoreHorizontal size={18} aria-hidden="true" />
+                    </button>
+                  </div>
+                  {open && !drafting && (
+                    <div className="flex gap-2 mt-1.5 pr-3">
+                      <button
+                        type="button"
+                        onClick={() => setSaveDraft({ eatenAt: g.eatenAt, name: defaultSavedName(g.items) })}
+                        className="flex-1 h-10 rounded-[10px] bg-primary-50 text-primary-700 text-sm font-semibold"
+                      >存成常用</button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void deleteMeal(g)}
+                        className="flex-1 h-10 rounded-[10px] bg-page text-bad text-sm font-semibold disabled:opacity-50"
+                      >刪除這餐</button>
+                    </div>
+                  )}
+                  {drafting && saveDraft && (
+                    <div className="flex gap-1.5 mt-1.5 pr-3">
+                      <input
+                        type="text"
+                        aria-label="常用餐名稱"
+                        value={saveDraft.name}
+                        maxLength={20}
+                        onChange={e => setSaveDraft({ eatenAt: g.eatenAt, name: e.target.value })}
+                        className="flex-1 min-w-0 h-10 rounded-[10px] border border-slate-200 px-2.5 text-[15px] focus:outline-none focus:border-primary-600"
+                      />
+                      <button type="button" onClick={() => setSaveDraft(null)} className="h-10 px-2.5 text-sm font-medium text-slate-600 shrink-0">取消</button>
+                      <button
+                        type="button"
+                        disabled={busy || !saveDraft.name.trim()}
+                        onClick={() => void saveAsCommon(g, saveDraft.name)}
+                        className="h-10 px-3 rounded-[10px] bg-primary-600 text-white text-sm font-semibold shrink-0 disabled:opacity-50"
+                      >存</button>
+                    </div>
+                  )}
+                </li>
+              )
+            })}
+            {other && (
+              <li className="px-4 py-2 text-text-3">
+                <div className="flex items-baseline justify-between gap-2 tabular-nums">
+                  <span className="text-sm">其他（未逐筆記錄）</span>
+                  <span className="text-sm">{other.kcal.toLocaleString()} kcal</span>
+                </div>
+                {!simpleMode && <p className="text-xs tabular-nums">P {other.protein} · C {other.carbs} · F {other.fat}</p>}
+              </li>
+            )}
+          </ul>
+        </section>
       )}
 
       {/* 飲水／鈉 */}

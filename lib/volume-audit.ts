@@ -23,6 +23,8 @@
  * 所以 muscle 拆到三角肌三束，另外用 `overhead` 標「手臂過頭」的動作。
  */
 
+import exercisesLibrary from '@/data/libraries/exercises.json'
+
 export type Muscle =
   | 'chest' | 'back' | 'traps'
   | 'delts_front' | 'delts_side' | 'delts_rear'
@@ -521,6 +523,19 @@ export const EXERCISE_MUSCLE_MAP: Record<string, ExerciseEntry> = {
   //    ⚠️ 既有資料的胸組數會降、肩中束會升——這是修正，不是漂移。
   //    有方向限定詞的走自己的 entry：夾胸→胸、上斜/平板飛鳥→胸、反向/後飛鳥→肩後。
   '飛鳥': { muscle: 'delts_side', pattern: 'iso', note: 'Howard 2026-09-21 裁決：單寫飛鳥＝肩' },
+
+  // ── ⭐ 2026-11-30 Howard 口徑：動作庫跟這張表判法不同的名字，維持接動作庫「之前」的結果 ──
+  // 動作庫（data/libraries/exercises.json）把這幾個掛在別的部位（傳統硬舉＝背、壺鈴硬舉／後退弓箭步＝臀、
+  // 窄握槓鈴臥推＝三頭、寬握水平划船＝肩後），但統計口徑以 Howard 為準 → 在這裡寫死，exact 比對永遠贏過動作庫。
+  // entry 直接複製改前會命中的那筆（含 also）。
+  '傳統硬舉': { muscle: 'hamstrings', also: ['glutes', 'back', 'traps'], pattern: 'hinge' }, // ＝「硬舉」
+  // 壺鈴硬舉：改前是子字串命中「硬舉」（含 traps），不是「kb硬舉」（沒 traps）→ 照改前，維持結果完全不變
+  '壺鈴硬舉': { muscle: 'hamstrings', also: ['glutes', 'back', 'traps'], pattern: 'hinge' }, // ＝「硬舉」
+  '後退弓箭步': { muscle: 'quads', also: ['glutes'], pattern: 'lunge' }, // ＝「弓箭步」
+  '窄握槓鈴臥推': { muscle: 'chest', also: ['delts_front', 'triceps'], pattern: 'h_push' }, // ＝「臥推」
+  '寬握水平划船（上背）': { muscle: 'back', also: ['biceps'], pattern: 'h_pull' }, // ＝「划船」
+  // 箱跳：增強式，跟「原地彈跳」一致不算肌肥大組數（動作庫給 quads/squat，部位照它、只關掉算量）
+  '箱跳': { muscle: 'quads', pattern: 'squat', volume: false, note: '增強式（plyometric），不當肌肥大量算' },
 }
 
 /** 正規化：全形→半形、去空白、小寫。查表兩邊都要過這支。 */
@@ -561,7 +576,72 @@ export function countsAsVolume(e: ExerciseEntry): boolean {
 /** 依 key 長度排序，長的先比 —— 「上斜啞鈴臥推」要贏過「臥推」 */
 const KEYS_BY_LEN = Object.keys(NORMALIZED_INDEX).sort((a, b) => b.length - a.length)
 
-export interface Resolved { entry: ExerciseEntry; how: 'exact' | 'stripped' | 'alt' | 'substring' }
+export interface Resolved { entry: ExerciseEntry; how: 'exact' | 'stripped' | 'alt' | 'library' | 'substring' }
+
+// ═══════════════════════════════════════════════════════════
+// 動作庫（data/libraries/exercises.json，178 筆）
+// ⭐ 2026-11-30 接進來。用途只有一個：補「原本靠子字串猜、或完全猜不到」的名字。
+// ⚠️ 優先序在 EXERCISE_MUSCLE_MAP 的 exact／stripped／alt **之後**——
+//    上面那張表有中就永遠以它為準（Howard 的裁決都在那張表裡，例如「飛鳥＝肩中」，
+//    動作庫把「飛鳥」掛在啞鈴飛鳥＝胸底下，不可以蓋過裁決）。
+// ⚠️ 只做完全比對（name_zh 或任一 alias，正規化後相同），不做子字串。
+// ⚠️ 靜態檔是唯一來源，不讀 exercises 資料表。
+// ═══════════════════════════════════════════════════════════
+
+interface LibraryRow {
+  name_zh: string
+  muscle_group: string
+  pattern: string
+  aliases?: string[]
+}
+
+const MUSCLES: ReadonlySet<string> = new Set(Object.keys(MUSCLE_LABEL))
+const PATTERNS: ReadonlySet<string> = new Set(Object.keys(PATTERN_LABEL))
+/** 不計入肌肥大組數的 pattern。olympic 跟 map 一致（Howard 舉重日算法：技術／爆發，不算量） */
+const NON_VOLUME_PATTERNS: ReadonlySet<Pattern> = new Set<Pattern>(['prep', 'cardio', 'posing', 'olympic'])
+
+/** 動作庫的 muscle_group → volume-audit 的 Muscle／Pattern。對不起來回 null（不收進索引） */
+export function libraryRowToEntry(row: LibraryRow): ExerciseEntry | null {
+  let muscle: Muscle
+  let pattern: string = row.pattern
+  if (MUSCLES.has(row.muscle_group)) muscle = row.muscle_group as Muscle
+  else if (row.muscle_group === 'mobility') { muscle = 'core'; pattern = 'prep' }
+  else if (row.muscle_group === 'cardio') { muscle = 'core'; pattern = 'cardio' }
+  else if (row.muscle_group === 'other') { muscle = 'core'; pattern = 'posing' }
+  else return null
+  if (!PATTERNS.has(pattern)) return null
+  const p = pattern as Pattern
+  const e: ExerciseEntry = { muscle, pattern: p }
+  // map 裡所有 v_pull 都標 overhead（引體／下拉）。v_push 不推導——地雷管、高角度上斜推都不是過頭。
+  if (p === 'v_pull') e.overhead = true
+  if (NON_VOLUME_PATTERNS.has(p)) e.volume = false
+  return e
+}
+
+/**
+ * 先到先贏：同一個正規化名字出現在兩筆時，以檔案裡前面那筆為準。
+ * ⭐ 同一筆的 name_zh／aliases 是同一個動作的不同叫法。其中若有某個叫法已經在 map 裡、
+ *    而且 muscle＋pattern＋算不算量都一致，就**整個沿用 map 那筆**（帶 also／overhead／note）。
+ *    不然像「下斜槓鈴臥推」會從 map 子字串命中的「臥推」（also 前束＋三頭）
+ *    退化成沒有 also 的裸 entry，間接量變少、findGaps 開始報假缺口。
+ */
+const LIBRARY_INDEX: Record<string, ExerciseEntry> = (() => {
+  const out: Record<string, ExerciseEntry> = {}
+  for (const row of exercisesLibrary as unknown as LibraryRow[]) {
+    const derived = libraryRowToEntry(row)
+    if (!derived) continue
+    const names = [row.name_zh, ...(row.aliases ?? [])]
+    const e = names
+      .map((name) => NORMALIZED_INDEX[normalizeExerciseName(name)])
+      .find((m) => m && m.muscle === derived.muscle && m.pattern === derived.pattern
+        && countsAsVolume(m) === countsAsVolume(derived)) ?? derived
+    for (const name of names) {
+      const k = normalizeExerciseName(name)
+      if (k && !(k in out)) out[k] = e
+    }
+  }
+  return out
+})()
 
 /**
  * 會「否定整個動作」的修飾語——出現就代表那不是一組負重訓練量。
@@ -632,6 +712,22 @@ export function resolveExercise(raw: string): Resolved | null {
     if (NORMALIZED_INDEX[cand]) return { entry: NORMALIZED_INDEX[cand], how: 'alt' }
   }
 
+  // 動作庫完全比對（原字串、去括號後各比一次）。放在 map 三種比法之後、子字串之前。
+  // ⚠️ 部位／pattern／算不算量由動作庫決定；但若原本的模糊比對判出**一樣的**部位＋pattern＋算量，
+  //    沿用模糊比對那筆 map entry——它帶 also／overhead，動作庫沒有。
+  //    不然「阿諾肩推」會掉過頭旗標、「下斜槓鈴臥推」會掉前束＋三頭的間接量。
+  const lib = LIBRARY_INDEX[n] ?? (stripped ? LIBRARY_INDEX[stripped] : undefined)
+  if (lib) {
+    const fuzzy = resolveFuzzy(raw, stripped)
+    const same = fuzzy && fuzzy.entry.muscle === lib.muscle && fuzzy.entry.pattern === lib.pattern
+      && countsAsVolume(fuzzy.entry) === countsAsVolume(lib)
+    return { entry: same ? fuzzy.entry : lib, how: 'library' }
+  }
+  return resolveFuzzy(raw, stripped)
+}
+
+/** resolveExercise 的後半：修飾語 → 子字串 → 英文速記展開 */
+function resolveFuzzy(raw: string, stripped: string): Resolved | null {
   // ⭐ 修飾語優先於動作名。
   // ⚠️ 2026-09-21 抓到的 bug：「空槓過頭深蹲（全蹲版的體檢）」被子字串比對到「深蹲」
   //    （「空槓」跟「深蹲」都是 2 個字，長度平手時順序是隨機的），

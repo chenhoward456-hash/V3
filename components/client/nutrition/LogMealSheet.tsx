@@ -8,10 +8,14 @@ import FoodSearch, { type AddedFood } from './FoodSearch'
 
 /**
  * ④ 記一餐（底部彈出）：三個數字欄＋−/+＋快速鍵，即時「這餐 X kcal · 記完還剩 Y」。
- * 送出走現有 PATCH mode:'add'（新建列會帶 compliant: null，不灌水）。
- * 「沒算克數」→ 粗估整天（沿用 NutritionLog 的 ROUGH_ESTIMATES），走 PATCH mode:'set'。
- * 「搜尋食物」（FoodSearch）：選食物＋份量（單位或克數）→ 換算的 P/C/F 加進三格；送出仍是三格總數，PATCH 欄位不變。
- * 「最近記過」本輪不做（沒有每餐明細資料，等 meal_entries migration 套用）。
+ * 送出走 POST /api/meal-entries（每樣食物一列明細＋伺服器把合計加進當天總數）：
+ *   - 已加的食物各一列；
+ *   - 沒選食物、只打三格＝一列「手動輸入」；
+ *   - 三格被手動改大、跟食物合計不同 → 多一列「手動調整」補差；
+ *   - 三格比食物合計「小」→ 不送（差額不能是負的），提示並給「改回食物合計」。
+ *   所以送出的品項合計＝畫面「這餐」的 P/C/F。
+ * 「沒算克數」→ 粗估整天（沿用 NutritionLog 的 ROUGH_ESTIMATES），仍走 PATCH mode:'set'。
+ * 「常用」chip（saved_meals）：點一下把那餐的品項帶進這餐（可再改），長按或「管理」可刪。
  */
 
 export const ROUGH_ESTIMATES: { key: string; label: string; multiplier: number }[] = [
@@ -23,20 +27,52 @@ export const ROUGH_ESTIMATES: { key: string; label: string; multiplier: number }
 
 type Macro = 'protein' | 'carbs' | 'fat'
 
+/** 送給 POST /api/meal-entries 的一列（kcal 不送：伺服器用 P×4+C×4+F×9，跟畫面同公式） */
+export interface MealItemPayload {
+  name: string
+  grams: number | null
+  protein_g: number
+  carb_g: number
+  fat_g: number
+}
+
+export interface MealSubmit {
+  items: MealItemPayload[]
+  source: 'manual' | 'search' | 'saved'
+  /** 畫面上「這餐」的數字（＝items 合計） */
+  protein: number
+  carbs: number
+  fat: number
+  calories: number
+}
+
+export interface SavedMeal {
+  id: string
+  name: string
+  items: { name: string; grams: number | null; protein_g: number; carb_g: number; fat_g: number; kcal?: number | null }[]
+}
+
 interface LogMealSheetProps {
   onClose: () => void
   /** 這天已吃 */
   eaten: { protein: number; carbs: number; fat: number; calories: number }
   /** 這天目標（null＝沒設定） */
   target: { protein: number | null; carbs: number | null; fat: number | null; calories: number | null }
-  /** 記一餐：PATCH add */
-  onSubmitMeal: (meal: { protein: number; carbs: number; fat: number; calories: number }) => Promise<boolean>
+  /** 記一餐：POST /api/meal-entries */
+  onSubmitMeal: (meal: MealSubmit) => Promise<boolean>
   /** 粗估整天：PATCH set（目標 × multiplier） */
   onSubmitRough: (multiplier: number) => Promise<boolean>
   simpleMode?: boolean
-  /** 自訂食物 localStorage 分學員存（v3:customFoods:<clientId>） */
+  /** 自訂食物／常用餐都依學員帳號（unique_code）存 */
   clientId?: string
 }
+
+type SheetFood = AddedFood & { from?: 'saved' }
+
+export const MANUAL_ITEM = '手動輸入'
+export const ADJUST_ITEM = '手動調整'
+const NAME_MAX = 40
+const LONG_PRESS_MS = 600
 
 const ROWS: { key: Macro; label: string; quick: [number, number]; step: number }[] = [
   { key: 'protein', label: '蛋白質', quick: [10, 25], step: 5 },
@@ -54,9 +90,27 @@ export default function LogMealSheet({ onClose, eaten, target, onSubmitMeal, onS
   const [vals, setVals] = useState<Record<Macro, string>>({ protein: '', carbs: '', fat: '' })
   const [mode, setMode] = useState<'meal' | 'rough'>('meal')
   const [saving, setSaving] = useState(false)
-  const [added, setAdded] = useState<AddedFood[]>([])
+  const [added, setAdded] = useState<SheetFood[]>([])
   const addedSeq = useRef(0)
   const firstRef = useRef<HTMLInputElement>(null)
+  const [saved, setSaved] = useState<SavedMeal[]>([])
+  const [manageSaved, setManageSaved] = useState(false)
+  const [savedError, setSavedError] = useState<string | null>(null)
+
+  // 常用餐：打開 sheet 時抓一次；沒有就不顯示那排
+  useEffect(() => {
+    if (!clientId) return
+    let alive = true
+    fetch(`/api/saved-meals?clientId=${encodeURIComponent(clientId)}`)
+      .then(res => (res.ok ? res.json() : null))
+      .then(json => {
+        if (!alive) return
+        const list = Array.isArray(json?.data?.meals) ? json.data.meals : []
+        setSaved(list.filter((m: SavedMeal) => m && typeof m.id === 'string' && Array.isArray(m.items) && m.items.length > 0))
+      })
+      .catch(() => {})
+    return () => { alive = false }
+  }, [clientId])
 
   useEffect(() => {
     const prev = document.body.style.overflow
@@ -88,10 +142,53 @@ export default function LogMealSheet({ onClose, eaten, target, onSubmitMeal, onS
       }
       return next
     })
-  const addFood = (item: Omit<AddedFood, 'key'>) => {
+  const addFood = (item: Omit<SheetFood, 'key'>) => {
     addedSeq.current += 1
     setAdded(prev => [...prev, { ...item, key: `f${addedSeq.current}` }])
     shiftVals(item, 1)
+  }
+  // 常用餐 → 每個品項當一樣食物加進這餐（可再移除／改三格）
+  const addSaved = (m: SavedMeal) => {
+    const foods: SheetFood[] = m.items.map(it => {
+      addedSeq.current += 1
+      return {
+        key: `f${addedSeq.current}`,
+        name: it.name,
+        grams: it.grams != null && Number(it.grams) > 0 ? Number(it.grams) : null,
+        protein: r1(Number(it.protein_g) || 0),
+        carbs: r1(Number(it.carb_g) || 0),
+        fat: r1(Number(it.fat_g) || 0),
+        from: 'saved',
+      }
+    })
+    setAdded(prev => [...prev, ...foods])
+    shiftVals(foods.reduce((s, f) => ({ protein: s.protein + f.protein, carbs: s.carbs + f.carbs, fat: s.fat + f.fat }), { protein: 0, carbs: 0, fat: 0 }), 1)
+  }
+  const deleteSaved = async (m: SavedMeal) => {
+    if (!clientId || !window.confirm(`刪除常用「${m.name}」？`)) return
+    setSaved(prev => prev.filter(x => x.id !== m.id))
+    try {
+      const res = await fetch('/api/saved-meals', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ clientId, id: m.id }),
+      })
+      if (!res.ok) throw new Error(String(res.status))
+      setSavedError(null)
+    } catch {
+      setSaved(prev => (prev.some(x => x.id === m.id) ? prev : [m, ...prev]))
+      setSavedError(`「${m.name}」沒刪成功，再試一次`)
+    }
+  }
+  const pressTimer = useRef<number | null>(null)
+  const longPressed = useRef(false)
+  const pressStart = (m: SavedMeal) => {
+    longPressed.current = false
+    pressTimer.current = window.setTimeout(() => { longPressed.current = true; void deleteSaved(m) }, LONG_PRESS_MS)
+  }
+  const pressEnd = () => {
+    if (pressTimer.current != null) window.clearTimeout(pressTimer.current)
+    pressTimer.current = null
   }
   const removeFood = (key: string) => {
     const item = added.find(a => a.key === key)
@@ -113,10 +210,49 @@ export default function LogMealSheet({ onClose, eaten, target, onSubmitMeal, onS
     return g == null ? null : Math.round(g - meal[k])
   }
 
+  // 已加食物的合計 vs 三格：差額＝手動調整（只允許補正數）
+  const foodSum = {
+    protein: r1(added.reduce((s, a) => s + a.protein, 0)),
+    carbs: r1(added.reduce((s, a) => s + a.carbs, 0)),
+    fat: r1(added.reduce((s, a) => s + a.fat, 0)),
+  }
+  const diff = {
+    protein: r1(r1(meal.protein) - foodSum.protein),
+    carbs: r1(r1(meal.carbs) - foodSum.carbs),
+    fat: r1(r1(meal.fat) - foodSum.fat),
+  }
+  const shortOfFoods = added.length > 0 && (diff.protein < 0 || diff.carbs < 0 || diff.fat < 0)
+  const resetToFoods = () =>
+    setVals({
+      protein: foodSum.protein > 0 ? String(foodSum.protein) : '',
+      carbs: foodSum.carbs > 0 ? String(foodSum.carbs) : '',
+      fat: foodSum.fat > 0 ? String(foodSum.fat) : '',
+    })
+
+  const buildItems = (): MealItemPayload[] => {
+    if (added.length === 0) {
+      return [{ name: MANUAL_ITEM, grams: null, protein_g: r1(meal.protein), carb_g: r1(meal.carbs), fat_g: r1(meal.fat) }]
+    }
+    const items: MealItemPayload[] = added.map(a => ({
+      name: a.name.trim().slice(0, NAME_MAX) || MANUAL_ITEM,
+      grams: a.grams != null && a.grams > 0 ? a.grams : null,
+      protein_g: a.protein, carb_g: a.carbs, fat_g: a.fat,
+    }))
+    if (diff.protein > 0 || diff.carbs > 0 || diff.fat > 0) {
+      items.push({ name: ADJUST_ITEM, grams: null, protein_g: Math.max(0, diff.protein), carb_g: Math.max(0, diff.carbs), fat_g: Math.max(0, diff.fat) })
+    }
+    return items
+  }
+
   const submit = async () => {
-    if (!hasMeal || saving) return
+    if (!hasMeal || saving || shortOfFoods) return
     setSaving(true)
-    const ok = await onSubmitMeal({ protein: r1(meal.protein), carbs: r1(meal.carbs), fat: r1(meal.fat), calories: mealKcal })
+    const source: MealSubmit['source'] = added.some(a => a.from === 'saved') ? 'saved' : added.length > 0 ? 'search' : 'manual'
+    const ok = await onSubmitMeal({
+      items: buildItems(),
+      source,
+      protein: r1(meal.protein), carbs: r1(meal.carbs), fat: r1(meal.fat), calories: mealKcal,
+    })
     setSaving(false)
     if (ok) onClose()
   }
@@ -150,6 +286,44 @@ export default function LogMealSheet({ onClose, eaten, target, onSubmitMeal, onS
 
           {mode === 'meal' ? (
             <>
+              {saved.length > 0 && (
+                <div className="mb-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[13px] font-medium text-text-3">常用</span>
+                    <button type="button" onClick={() => setManageSaved(v => !v)} className="min-h-[36px] px-1 text-[13px] font-medium text-primary-600">
+                      {manageSaved ? '完成' : '管理'}
+                    </button>
+                  </div>
+                  <div role="group" aria-label="常用餐" className="flex gap-1.5 overflow-x-auto -mx-1 px-1 pb-1">
+                    {saved.map(m => manageSaved ? (
+                      <button
+                        key={m.id}
+                        type="button"
+                        aria-label={`刪除常用 ${m.name}`}
+                        onClick={() => void deleteSaved(m)}
+                        className="shrink-0 inline-flex items-center gap-1 h-9 pl-3 pr-2 rounded-full border border-slate-200 bg-white text-[13px] font-semibold text-slate-700 whitespace-nowrap"
+                      >
+                        {m.name}<X size={14} aria-hidden="true" className="text-text-3" />
+                      </button>
+                    ) : (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => { if (!longPressed.current) addSaved(m) }}
+                        onPointerDown={() => pressStart(m)}
+                        onPointerUp={pressEnd}
+                        onPointerLeave={pressEnd}
+                        onPointerCancel={pressEnd}
+                        onContextMenu={e => e.preventDefault()}
+                        className="shrink-0 h-9 px-3 rounded-full bg-primary-50 text-primary-700 text-[13px] font-semibold whitespace-nowrap select-none"
+                      >
+                        {m.name}
+                      </button>
+                    ))}
+                  </div>
+                  {savedError && <p role="alert" className="text-[13px] text-bad">{savedError}</p>}
+                </div>
+              )}
               <FoodSearch onAdd={addFood} clientId={clientId} />
               {added.length > 0 && (
                 <ul aria-label="這餐已加的食物" className="mb-1 flex flex-wrap gap-1.5">
@@ -236,10 +410,17 @@ export default function LogMealSheet({ onClose, eaten, target, onSubmitMeal, onS
                 )}
               </div>
 
+              {shortOfFoods && (
+                <p role="alert" className="text-[13px] text-text-3 mb-2">
+                  三格比已加的食物合計還少（差額不能是負的）。
+                  <button type="button" onClick={resetToFoods} className="font-semibold text-primary-600 min-h-[36px]">改回食物合計</button>
+                  或移除一樣食物。
+                </p>
+              )}
               <button
                 type="button"
                 onClick={submit}
-                disabled={!hasMeal || saving}
+                disabled={!hasMeal || saving || shortOfFoods}
                 className="w-full h-[52px] rounded-xl bg-primary-600 text-white text-base font-semibold disabled:opacity-50"
               >
                 {saving ? '記錄中…' : '記下這餐'}
