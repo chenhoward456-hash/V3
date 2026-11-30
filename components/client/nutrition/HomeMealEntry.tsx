@@ -17,6 +17,17 @@ import QuickLogMeal, { type DayTotals } from './QuickLogMeal'
 
 type Intake = { protein_grams?: number | null; carbs_grams?: number | null; fat_grams?: number | null; calories?: number | null } | null | undefined
 
+/** 熱量一律四捨五入＋千分位（1,238）。固定 en-US，不跟執行環境語系走 */
+export const fmtKcal = (v: number) => Math.round(v).toLocaleString('en-US')
+
+/** 首頁加分區營養卡收起來那行（E3：跟本元件那行同樣用千分位） */
+export function formatIntakeSummary(loggedCals: number | null, targetCals: number | null): string {
+  if (loggedCals == null) return '今天的飲食記過了'
+  return targetCals != null
+    ? `今天吃了 ${fmtKcal(loggedCals)} / ${fmtKcal(targetCals)} kcal`
+    : `今天吃了 ${fmtKcal(loggedCals)} kcal`
+}
+
 const n0 = (v: number | null | undefined) => (v == null ? 0 : Number(v) || 0)
 const toEaten = (t: Intake) => ({
   protein: n0(t?.protein_grams),
@@ -41,15 +52,13 @@ export default function HomeMealEntry({ clientId, date, intake, target, simpleMo
   }
   const eaten = toEaten(local ?? intake)
   const logged = eaten.calories > 0 || eaten.protein > 0 || eaten.carbs > 0 || eaten.fat > 0
-  const kcal = Math.round(eaten.calories).toLocaleString()
+  const kcal = fmtKcal(eaten.calories)
 
+  // E1（2026-11-30 實測 390×844）：這行剛好在第一屏最下面，右下角浮動 AI 顧問鈕（right 16px、48px 寬）
+  // 會蓋住貼右邊的「＋ 記一餐」右半、很容易點到聊天 → 按鈕放左邊、文字放右邊，
+  // 卡片右邊再留 pr-14（56px）讓文字也不會跑到浮動鈕底下。
   return (
-    <div className="flex items-center gap-3 bg-white border border-slate-200 rounded-2xl pl-4 pr-2 py-2 mb-3">
-      <p className="flex-1 min-w-0 text-sm text-slate-600 tabular-nums truncate">
-        {logged
-          ? <>今天吃了 <b className="font-semibold text-slate-900">{kcal}</b>{target.calories != null ? ` / ${target.calories.toLocaleString()}` : ''} kcal</>
-          : '今天還沒記吃的'}
-      </p>
+    <div data-testid="home-meal-entry" className="flex items-center gap-3 bg-white border border-slate-200 rounded-2xl pl-2 pr-14 py-2 mb-3">
       <QuickLogMeal
         clientId={clientId}
         date={date}
@@ -58,8 +67,13 @@ export default function HomeMealEntry({ clientId, date, intake, target, simpleMo
         simpleMode={simpleMode}
         onLogged={setLocal}
         onMutate={onMutate}
-        className="shrink-0 h-11 px-4 rounded-xl bg-primary-600 text-white text-sm font-semibold"
+        className="shrink-0 h-11 min-h-11 px-4 rounded-xl bg-primary-600 text-white text-sm font-semibold"
       />
+      <p className="flex-1 min-w-0 text-sm text-slate-600 tabular-nums truncate">
+        {logged
+          ? <>今天吃了 <b className="font-semibold text-slate-900">{kcal}</b>{target.calories != null ? ` / ${fmtKcal(target.calories)}` : ''} kcal</>
+          : '今天還沒記吃的'}
+      </p>
     </div>
   )
 }

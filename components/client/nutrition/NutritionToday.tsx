@@ -5,7 +5,7 @@ import { MoreHorizontal } from 'lucide-react'
 import { useToast } from '@/components/ui/Toast'
 import { getLocalDateStr } from '@/lib/date-utils'
 import { type DayTargets, kcalOf, dayAdherence } from '@/lib/nutrition-day-targets'
-import { sumMealItems, mealNameByTime, taipeiIso } from '@/lib/meal-items'
+import { sumMealItems, mealNameByTime, taipeiIso, compareMealItems } from '@/lib/meal-items'
 import LogMealSheet, { type MealSubmit } from './LogMealSheet'
 import { postMeal } from './QuickLogMeal'
 
@@ -207,7 +207,7 @@ export default function NutritionToday({
       else map.set(e.eaten_at, [e])
     }
     return [...map.entries()]
-      .map(([eatenAt, items]) => ({ eatenAt, items, sum: sumMealItems(items) }))
+      .map(([eatenAt, items]) => ({ eatenAt, items: [...items].sort(compareMealItems), sum: sumMealItems(items) }))
       .sort((a, b) => Date.parse(a.eatenAt) - Date.parse(b.eatenAt))
   }, [meals, date])
 

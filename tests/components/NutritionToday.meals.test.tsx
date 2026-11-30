@@ -145,6 +145,14 @@ describe('NutritionToday「今天記了」', () => {
     expect(calls[0].url).toBe('/api/meal-entries?clientId=code-1&date=2026-11-30')
   })
 
+  it('E2 同一餐的品項順序固定：熱量大的在前、一樣大照名稱（不管 API 回傳順序）', async () => {
+    const mk = (id: string, name: string, kcal: number) => ({ id, eaten_at: T1, name, grams: null, protein_g: 1, carb_g: 1, fat_g: 1, kcal })
+    server.entries = [mk('x1', '雞蛋', 80), mk('x2', '燕麥', 80), mk('x3', '豆漿', 150)]
+    renderCard({ intake: { ...BASE_INTAKE, protein_grams: 3, carbs_grams: 3, fat_grams: 3, calories: 310 } })
+    const section = await screen.findByRole('region', { name: '今天記了' })
+    expect(within(section).getByText('豆漿、燕麥、雞蛋')).toBeInTheDocument()
+  })
+
   it('舊資料只有總數（沒有明細）→ 只有一列「其他」＝整天總數', async () => {
     renderCard()
     const section = await screen.findByRole('region', { name: '今天記了' })
@@ -328,7 +336,7 @@ describe('LogMealSheet 常用 chip', () => {
     expect(screen.queryByRole('group', { name: '常用餐' })).not.toBeInTheDocument()
   })
 
-  it('點 chip → 品項帶進這餐（可再改）→ 記下這餐 source=saved；「管理」→ 刪除（確認）', async () => {
+  it('點 chip → 品項帶進這餐（可再改）→ 記下這餐 source=saved；「管理」→ 刪除（就地確認）', async () => {
     server.saved = [SAVED]
     const { onMutate } = renderCard()
     fireEvent.click(screen.getByRole('button', { name: '＋ 記一餐' }))
@@ -344,9 +352,22 @@ describe('LogMealSheet 常用 chip', () => {
     fireEvent.click(screen.getByRole('button', { name: '移除 雞胸肉' }))
     expect(input(/蛋白質/).value).toBe('4.7')
 
+    // E4：「管理」→ 點 chip → 常用那排底下就地確認（不用 window.confirm）；取消不刪、紅色「刪除」才刪
     fireEvent.click(screen.getByRole('button', { name: '管理' }))
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(true)
+    const confirm = vi.spyOn(window, 'confirm')
     fireEvent.click(screen.getByRole('button', { name: '刪除常用 午餐便當' }))
+    let row = screen.getByRole('group', { name: '確定刪除常用 午餐便當' })
+    expect(within(row).getByText('確定刪除「午餐便當」？')).toBeInTheDocument()
+    fireEvent.click(within(row).getByRole('button', { name: '取消' }))
+    expect(screen.queryByRole('group', { name: '確定刪除常用 午餐便當' })).not.toBeInTheDocument()
+    expect(writes('/api/saved-meals', 'DELETE')).toHaveLength(0)
+    fireEvent.click(screen.getByRole('button', { name: '刪除常用 午餐便當' }))
+    row = screen.getByRole('group', { name: '確定刪除常用 午餐便當' })
+    expect(writes('/api/saved-meals', 'DELETE')).toHaveLength(0)
+    const del = within(row).getByRole('button', { name: '刪除' })
+    expect(del).toHaveClass('bg-bad')
+    fireEvent.click(del)
+    expect(confirm).not.toHaveBeenCalled()
     await waitFor(() => expect(writes('/api/saved-meals', 'DELETE')).toEqual([{ clientId: 'code-1', id: 's1' }]))
     expect(screen.queryByRole('group', { name: '常用餐' })).not.toBeInTheDocument()
     confirm.mockRestore()

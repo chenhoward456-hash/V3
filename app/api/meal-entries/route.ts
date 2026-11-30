@@ -116,7 +116,9 @@ export async function GET(request: NextRequest) {
       .eq('client_id', client.id)
       .eq('date', date)
       .order('eaten_at', { ascending: true })
-      .order('created_at', { ascending: true })
+      // 同一餐的列 created_at 一樣、順序不固定 → 熱量大的在前、再照名稱（E2；前端 compareMealItems 再排一次）
+      .order('kcal', { ascending: false })
+      .order('name', { ascending: true })
     if (error) return createErrorResponse('查詢每餐明細失敗', 500)
 
     const { data: log, error: logError } = await supabaseAdmin

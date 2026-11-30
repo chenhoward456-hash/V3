@@ -147,6 +147,8 @@ export default function FoodSearch({ onAdd, clientId = '', editRequest = null }:
   const [customs, setCustoms] = useState<CustomFood[]>([])
   const [formOpen, setFormOpen] = useState(false)
   const [customError, setCustomError] = useState<string | null>(null)
+  /** 正在就地確認刪除的自訂食物 id */
+  const [confirmCustomId, setConfirmCustomId] = useState<string | null>(null)
 
   const applyState = (s: FoodEditState) => {
     setPicked(s.picked)
@@ -256,8 +258,9 @@ export default function FoodSearch({ onAdd, clientId = '', editRequest = null }:
     setQty(1)
   }
 
+  // 刪除自訂食物：那一列先變成就地確認（E4：不用 window.confirm，同 D9）；確定才真的刪
   const deleteCustom = async (f: CustomFood) => {
-    if (!window.confirm(`刪除「${f.name}」？`)) return
+    setConfirmCustomId(null)
     // 先從畫面拿掉；伺服器失敗就放回去
     setCustoms(prev => prev.filter(x => x.id !== f.id))
     try {
@@ -290,7 +293,7 @@ export default function FoodSearch({ onAdd, clientId = '', editRequest = null }:
   const longPressed = useRef(false)
   const pressStart = (f: CustomFood) => {
     longPressed.current = false
-    pressTimer.current = window.setTimeout(() => { longPressed.current = true; void deleteCustom(f) }, LONG_PRESS_MS)
+    pressTimer.current = window.setTimeout(() => { longPressed.current = true; setConfirmCustomId(f.id) }, LONG_PRESS_MS)
   }
   const pressEnd = () => {
     if (pressTimer.current != null) window.clearTimeout(pressTimer.current)
@@ -424,7 +427,20 @@ export default function FoodSearch({ onAdd, clientId = '', editRequest = null }:
           {customError && <p role="alert" className="text-[13px] text-bad py-2">{customError}</p>}
           {(myHits.length > 0 || results.length > 0) && (
             <ul className="max-h-[240px] overflow-y-auto divide-y divide-slate-100 border border-slate-200 rounded-[14px]">
-              {myHits.map(f => (
+              {myHits.map(f => confirmCustomId === f.id ? (
+                <li key={f.id} role="group" aria-label={`確定刪除 ${f.name}`} className="flex items-center gap-1.5 pl-3 pr-1.5 min-h-[56px]">
+                  <span className="flex-1 min-w-0">
+                    <span className="block text-sm font-semibold text-slate-900">確定刪除？</span>
+                    <span className="block text-xs text-text-3 truncate">{f.name}</span>
+                  </span>
+                  <button type="button" onClick={() => setConfirmCustomId(null)} className="h-10 px-3 text-sm font-medium text-slate-600 shrink-0">取消</button>
+                  <button
+                    type="button"
+                    onClick={() => void deleteCustom(f)}
+                    className="h-10 px-4 rounded-[10px] bg-bad text-white text-sm font-semibold shrink-0"
+                  >刪除</button>
+                </li>
+              ) : (
                 <li key={f.id} className="flex items-stretch">
                   <button
                     type="button"
@@ -447,7 +463,7 @@ export default function FoodSearch({ onAdd, clientId = '', editRequest = null }:
                   <button
                     type="button"
                     aria-label={`刪除 ${f.name}`}
-                    onClick={() => void deleteCustom(f)}
+                    onClick={() => setConfirmCustomId(f.id)}
                     className="w-11 shrink-0 inline-flex items-center justify-center text-text-3"
                   >
                     <MoreHorizontal size={18} aria-hidden="true" />

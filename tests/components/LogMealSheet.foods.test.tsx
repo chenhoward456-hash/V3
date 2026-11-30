@@ -364,7 +364,7 @@ describe('LogMealSheet 份量單位與自訂食物', () => {
     expect(mockShowToast).toHaveBeenCalledWith('記好了：這餐 699 kcal', 'success')
   })
 
-  it('D10＋D6 自訂食物有填每份克數 → 存了直接加 400g；點 chip 用原本克數重開、改 200g＝取代那一項；「⋯」刪除（confirm）', async () => {
+  it('D10＋D6 自訂食物有填每份克數 → 存了直接加 400g；點 chip 用原本克數重開、改 200g＝取代那一項；「⋯」刪除（就地確認）', async () => {
     renderCard()
     search('雞腿便當')
     fireEvent.click(await screen.findByRole('button', { name: '找不到？自己新增' }))
@@ -391,14 +391,24 @@ describe('LogMealSheet 份量單位與自訂食物', () => {
     expect(within(list).getByText('雞腿便當 200g')).toBeInTheDocument()
     expect(within(list).queryByText('雞腿便當 400g')).not.toBeInTheDocument()
 
+    // E4：「⋯」→ 那一列就地確認（不用 window.confirm）；取消不刪、紅色「刪除」才刪
     search('便當')
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
+    const confirm = vi.spyOn(window, 'confirm')
     const deletes = () => calls.filter(c => c.url === '/api/custom-foods' && c.init?.method === 'DELETE')
     fireEvent.click(await screen.findByRole('button', { name: '刪除 雞腿便當' }))
+    let row = screen.getByRole('group', { name: '確定刪除 雞腿便當' })
+    expect(within(row).getByText('確定刪除？')).toBeInTheDocument()
+    fireEvent.click(within(row).getByRole('button', { name: '取消' }))
+    expect(screen.queryByRole('group', { name: '確定刪除 雞腿便當' })).not.toBeInTheDocument()
     expect(deletes()).toHaveLength(0)
     expect(serverFoods).toHaveLength(1)
     fireEvent.click(screen.getByRole('button', { name: '刪除 雞腿便當' }))
-    expect(confirm).toHaveBeenCalledTimes(2)
+    row = screen.getByRole('group', { name: '確定刪除 雞腿便當' })
+    expect(deletes()).toHaveLength(0)
+    const del = within(row).getByRole('button', { name: '刪除' })
+    expect(del).toHaveClass('bg-bad')
+    fireEvent.click(del)
+    expect(confirm).not.toHaveBeenCalled()
     await waitFor(() => expect(deletes()).toHaveLength(1))
     expect(JSON.parse(String(deletes()[0].init!.body))).toEqual({ clientId: 'code-1', id: 'db-1' })
     expect(serverFoods).toHaveLength(0)

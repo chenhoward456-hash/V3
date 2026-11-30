@@ -106,3 +106,16 @@ export function sumMealItems(items: readonly { protein_g: unknown; carb_g: unkno
   }
   return { protein: r2(protein), carbs: r2(carbs), fat: r2(fat), kcal: r2(kcal) }
 }
+
+/**
+ * 同一餐裡品項的固定順序：熱量大的在前，一樣大就照名稱（字碼順序，跟執行環境的語系無關）。
+ * 為什麼（E2，2026-11-30）：同一餐的列 created_at 一樣，DB 回傳順序不固定，
+ * 同一個常用餐記兩次會一次「豆漿、燕麥、雞蛋」一次「豆漿、雞蛋、燕麥」。
+ * GET /api/meal-entries 也 order by eaten_at, kcal desc, name；前端分組後再用這個排一次（DB 的 name 排序看 collation，以這裡為準）。
+ */
+export function compareMealItems(a: { name: string; kcal: unknown }, b: { name: string; kcal: unknown }): number {
+  const k = (v: unknown) => (v == null ? 0 : Number(v) || 0)
+  const d = k(b.kcal) - k(a.kcal)
+  if (d !== 0) return d
+  return a.name < b.name ? -1 : a.name > b.name ? 1 : 0
+}

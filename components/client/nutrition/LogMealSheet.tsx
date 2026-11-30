@@ -123,6 +123,8 @@ export default function LogMealSheet({ onClose, eaten, target, onSubmitMeal, onS
   const [saved, setSaved] = useState<SavedMeal[]>([])
   const [manageSaved, setManageSaved] = useState(false)
   const [savedError, setSavedError] = useState<string | null>(null)
+  /** 正在確認刪除的常用餐 id（就地確認，不用 window.confirm） */
+  const [confirmSavedId, setConfirmSavedId] = useState<string | null>(null)
 
   // 常用餐：打開 sheet 時抓一次；沒有就不顯示那排
   useEffect(() => {
@@ -198,8 +200,11 @@ export default function LogMealSheet({ onClose, eaten, target, onSubmitMeal, onS
     setAdded(prev => [...prev, ...foods])
     shiftVals(foods.reduce((s, f) => ({ protein: s.protein + f.protein, carbs: s.carbs + f.carbs, fat: s.fat + f.fat }), { protein: 0, carbs: 0, fat: 0 }), 1)
   }
+  // 刪除常用餐：先在常用那排底下就地確認（E4：不用 window.confirm——系統框寫著網址，看起來像錯誤訊息；同 D9）
+  const askDeleteSaved = (m: SavedMeal) => { if (clientId) setConfirmSavedId(m.id) }
   const deleteSaved = async (m: SavedMeal) => {
-    if (!clientId || !window.confirm(`刪除常用「${m.name}」？`)) return
+    setConfirmSavedId(null)
+    if (!clientId) return
     setSaved(prev => prev.filter(x => x.id !== m.id))
     try {
       const res = await fetch('/api/saved-meals', {
@@ -218,7 +223,7 @@ export default function LogMealSheet({ onClose, eaten, target, onSubmitMeal, onS
   const longPressed = useRef(false)
   const pressStart = (m: SavedMeal) => {
     longPressed.current = false
-    pressTimer.current = window.setTimeout(() => { longPressed.current = true; void deleteSaved(m) }, LONG_PRESS_MS)
+    pressTimer.current = window.setTimeout(() => { longPressed.current = true; askDeleteSaved(m) }, LONG_PRESS_MS)
   }
   const pressEnd = () => {
     if (pressTimer.current != null) window.clearTimeout(pressTimer.current)
@@ -325,7 +330,7 @@ export default function LogMealSheet({ onClose, eaten, target, onSubmitMeal, onS
                 <div className="mb-2">
                   <div className="flex items-center justify-between">
                     <span className="text-[13px] font-medium text-text-3">常用</span>
-                    <button type="button" onClick={() => setManageSaved(v => !v)} className="min-h-[36px] px-1 text-[13px] font-medium text-primary-600">
+                    <button type="button" onClick={() => { setManageSaved(v => !v); setConfirmSavedId(null) }} className="min-h-[36px] px-1 text-[13px] font-medium text-primary-600">
                       {manageSaved ? '完成' : '管理'}
                     </button>
                   </div>
@@ -335,8 +340,9 @@ export default function LogMealSheet({ onClose, eaten, target, onSubmitMeal, onS
                         key={m.id}
                         type="button"
                         aria-label={`刪除常用 ${m.name}`}
-                        onClick={() => void deleteSaved(m)}
-                        className="shrink-0 inline-flex items-center gap-1 h-9 pl-3 pr-2 rounded-full border border-slate-200 bg-white text-[13px] font-semibold text-slate-700 whitespace-nowrap"
+                        aria-pressed={confirmSavedId === m.id}
+                        onClick={() => askDeleteSaved(m)}
+                        className={`shrink-0 inline-flex items-center gap-1 h-9 pl-3 pr-2 rounded-full border bg-white text-[13px] font-semibold text-slate-700 whitespace-nowrap ${confirmSavedId === m.id ? 'border-primary-600 ring-1 ring-primary-600' : 'border-slate-200'}`}
                       >
                         {m.name}<X size={14} aria-hidden="true" className="text-text-3" />
                       </button>
@@ -350,12 +356,27 @@ export default function LogMealSheet({ onClose, eaten, target, onSubmitMeal, onS
                         onPointerLeave={pressEnd}
                         onPointerCancel={pressEnd}
                         onContextMenu={e => e.preventDefault()}
-                        className="shrink-0 h-9 px-3 rounded-full bg-primary-50 text-primary-700 text-[13px] font-semibold whitespace-nowrap select-none"
+                        className={`shrink-0 h-9 px-3 rounded-full bg-primary-50 text-primary-700 text-[13px] font-semibold whitespace-nowrap select-none ${confirmSavedId === m.id ? 'ring-1 ring-primary-600' : ''}`}
                       >
                         {m.name}
                       </button>
                     ))}
                   </div>
+                  {(() => {
+                    const m = confirmSavedId ? saved.find(x => x.id === confirmSavedId) : undefined
+                    if (!m) return null
+                    return (
+                      <div role="group" aria-label={`確定刪除常用 ${m.name}`} className="flex items-center gap-1.5 mt-1">
+                        <span className="flex-1 min-w-0 truncate text-sm font-semibold text-slate-900">確定刪除「{m.name}」？</span>
+                        <button type="button" onClick={() => setConfirmSavedId(null)} className="h-10 px-3 text-sm font-medium text-slate-600 shrink-0">取消</button>
+                        <button
+                          type="button"
+                          onClick={() => void deleteSaved(m)}
+                          className="h-10 px-4 rounded-[10px] bg-bad text-white text-sm font-semibold shrink-0"
+                        >刪除</button>
+                      </div>
+                    )
+                  })()}
                   {savedError && <p role="alert" className="text-[13px] text-bad">{savedError}</p>}
                 </div>
               )}

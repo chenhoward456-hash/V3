@@ -150,7 +150,21 @@ describe('POST /api/meal-entries', () => {
 })
 
 describe('GET /api/meal-entries', () => {
-  it('回當天自己的明細（eaten_at, created_at 排序）＋總數；不回 client_id', async () => {
+  it('E2 同一餐（created_at 一樣）的順序固定：熱量大的在前、一樣大照名稱；插入順序不同結果一樣', async () => {
+    const T = '2026-11-30T00:30:00.000Z'
+    const C = '2026-11-30T00:30:00.000Z'
+    const mk = (id: string, name: string, kcal: number) => ({ id, client_id: 'client-a', date: DATE, eaten_at: T, created_at: C, name, protein_g: 1, carb_g: 1, fat_g: 1, kcal, grams: null })
+    const rows = [mk('m-1', '豆漿', 150), mk('m-2', '燕麥', 80), mk('m-3', '雞蛋', 80)]
+    for (const order of [[0, 1, 2], [2, 1, 0], [1, 2, 0]]) {
+      db.reset()
+      seedClients()
+      db.rows('meal_entries').push(...order.map(i => ({ ...rows[i] })))
+      const { data } = await (await GET(req('GET', undefined, `?clientId=code-a&date=${DATE}`))).json()
+      expect(data.entries.map((e: any) => e.name)).toEqual(['豆漿', '燕麥', '雞蛋'])
+    }
+  })
+
+  it('回當天自己的明細（eaten_at 排序、同餐 kcal 大→小再照名稱）＋總數；不回 client_id', async () => {
     db.rows('meal_entries').push(
       { id: 'a-2', client_id: 'client-a', date: DATE, eaten_at: '2026-11-30T05:00:00.000Z', created_at: '2026-11-30T05:00:00.001Z', name: '晚', protein_g: 1, carb_g: 1, fat_g: 1, kcal: 17, grams: null },
       { id: 'a-1', client_id: 'client-a', date: DATE, eaten_at: '2026-11-30T01:00:00.000Z', created_at: '2026-11-30T01:00:00.002Z', name: '早2', protein_g: 1, carb_g: 1, fat_g: 1, kcal: 17, grams: null },

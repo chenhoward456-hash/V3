@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import '@testing-library/jest-dom/vitest'
 import TodayNutritionIntake from '@/components/client/TodayNutritionIntake'
-import HomeMealEntry from '@/components/client/nutrition/HomeMealEntry'
+import HomeMealEntry, { formatIntakeSummary } from '@/components/client/nutrition/HomeMealEntry'
 import QuickActions from '@/components/client/QuickActions'
 import NutritionStrategyCard, { caloriesLine } from '@/components/client/NutritionStrategyCard'
 
@@ -90,6 +90,25 @@ describe('D2 首頁加分區外面的「＋ 記一餐」', () => {
     await waitFor(() => expect(onMutate).toHaveBeenCalled())
     expect(posts('/api/meal-entries', 'POST')).toHaveLength(1)
     expect(screen.getByText(/今天吃了/)).toHaveTextContent('今天吃了 530 / 1,940 kcal')
+  })
+
+  it('E1 按鈕在左、文字在右，卡片右邊留位給右下角浮動 AI 顧問鈕；按鈕高 44px（h-11）', () => {
+    render(<HomeMealEntry clientId="code-1" date="2026-11-30" intake={{ protein_grams: 40, carbs_grams: 40, fat_grams: 10, calories: 1238 }} target={{ ...target, calories: 2525 }} />)
+    const row = screen.getByTestId('home-meal-entry')
+    const btn = screen.getByRole('button', { name: '＋ 記一餐' })
+    const text = screen.getByText(/今天吃了/)
+    expect(row.firstElementChild).toBe(btn)
+    expect(btn.compareDocumentPosition(text) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(btn).toHaveClass('h-11', 'min-h-11', 'shrink-0')
+    expect(row).toHaveClass('pr-14')
+    expect(text).toHaveTextContent('今天吃了 1,238 / 2,525 kcal')
+  })
+
+  it('E3 加分區營養卡收起來那行也用千分位（跟上面那行一致）', () => {
+    expect(formatIntakeSummary(1238, 2525)).toBe('今天吃了 1,238 / 2,525 kcal')
+    expect(formatIntakeSummary(1238.4, null)).toBe('今天吃了 1,238 kcal')
+    expect(formatIntakeSummary(980, 2005)).toBe('今天吃了 980 / 2,005 kcal')
+    expect(formatIntakeSummary(null, 2525)).toBe('今天的飲食記過了')
   })
 
   it('還沒記 → 「今天還沒記吃的」', () => {

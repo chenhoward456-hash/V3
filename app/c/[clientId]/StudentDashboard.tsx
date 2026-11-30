@@ -32,7 +32,7 @@ import { mainLiftOfPlanDay, compoundLiftOf, DEFAULT_COMPOUND_LIFT, planDayOf, sc
 import { getTaipeiDayOfWeekOf } from '@/lib/periodization'
 import { resolveDayTargets } from '@/lib/nutrition-day-targets'
 import TodayNutritionIntake from '@/components/client/TodayNutritionIntake'
-import HomeMealEntry from '@/components/client/nutrition/HomeMealEntry'
+import HomeMealEntry, { formatIntakeSummary } from '@/components/client/nutrition/HomeMealEntry'
 import DoneCollapse from '@/components/client/DoneCollapse'
 import { ForYouFeed } from '@/components/client/ForYouFeed'
 const SelfManagedNutrition = dynamic(() => import('@/components/client/SelfManagedNutrition'), { ssr: false })
@@ -1138,9 +1138,8 @@ export default function StudentDashboard() {
             // 今天已經記過飲食 → 收成一行（見 components/client/DoneCollapse.tsx）。
             // summary 講**結果**不是講「已完成」：收起來之後那一行要還有資訊量。
             const loggedCals = todayNutrition?.calories != null ? Math.round(Number(todayNutrition.calories)) : null
-            const nutritionSummary = loggedCals != null && effCals != null
-              ? `今天吃了 ${loggedCals} / ${effCals} kcal`
-              : loggedCals != null ? `今天吃了 ${loggedCals} kcal` : '今天的飲食記過了'
+            // 千分位跟上面 HomeMealEntry 那行一致（E3：原本這裡寫 1238 / 2525、上面 1,238 / 2,525）
+            const nutritionSummary = formatIntakeSummary(loggedCals, effCals)
             return (
               <SectionErrorBoundary name="today-nutrition-intake">
                 <DoneCollapse done={!!todayNutrition} summary={nutritionSummary}>
