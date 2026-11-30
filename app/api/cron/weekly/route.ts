@@ -14,6 +14,7 @@ import { startCronRun, completeCronRun } from '@/lib/cron-utils'
 import { NextRequest, NextResponse } from 'next/server'
 import type { BodyComposition, NutritionLog, TrainingLog, DailyWellness } from '@/types'
 import { createServiceSupabase } from '@/lib/supabase'
+import { workingSetsOnly } from '@/lib/training-set-kind'
 import { getTaiwanDate, taiwanDateAgo } from '@/lib/date-utils'
 import { generateNutritionSuggestion, NutritionInput } from '@/lib/nutrition-engine'
 import { verifyAdminSession } from '@/lib/auth-middleware'
@@ -169,11 +170,12 @@ export async function GET(request: NextRequest) {
     const since90 = taiwanDateAgo(90)
     const { data: allSets } = await supabase
       .from('training_sets')
-      .select('client_id, date, exercise_name, muscle_group, weight, reps, is_main_lift')
+      .select('client_id, date, exercise_name, muscle_group, weight, reps, is_main_lift, note')
       .gte('date', since90)
       .order('date', { ascending: true })
     const setsByClient = new Map<string, NonNullable<typeof allSets>>()
-    for (const s of allSets || []) {
+    // 熱身組／計時動作不算 PR／停滯（note='熱身'／'計時'）
+    for (const s of workingSetsOnly(allSets)) {
       const arr = setsByClient.get(s.client_id) || []
       arr.push(s)
       setsByClient.set(s.client_id, arr)

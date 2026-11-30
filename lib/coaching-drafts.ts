@@ -19,6 +19,7 @@ import { computeWeeklyCoachingDraft, type WCInput, type WeeklyCoachingDraft } fr
 import { sendRoutineReminder } from './notify'
 import { scanMedicalCompliance } from './compliance-scrub'
 import { getTaiwanDate, taiwanDateAgo } from './date-utils'
+import { workingSetsOnly } from './training-set-kind'
 
 /** 學員卡片是完整顯示，過長會吃滿首屏 */
 export const MAX_MESSAGE_LEN = 1500
@@ -91,7 +92,7 @@ export async function buildCoachingDrafts(
     supabase.from('push_subscriptions').select('client_id').in('client_id', ids),
     // ⭐ 實際做的組數。⚠️ 覆蓋率很低（2026-09 只有林宥任 60%，其餘 0%），
     //    引擎那邊有 SET_LOG_MIN_DAYS 門檻擋著，低於門檻只會說「看不到你練了什麼」。
-    supabase.from('training_sets').select('client_id, date, exercise_name').in('client_id', ids).gte('date', since).lte('date', now),
+    supabase.from('training_sets').select('client_id, date, exercise_name, note').in('client_id', ids).gte('date', since).lte('date', now),
     // 碳水回補期偵測：碳水被往上調之後那兩週的體重是水，不能拿來跟學員講趨勢
     supabase.from('macro_adjustment_log')
       .select('client_id, applied_at, old_macros, new_macros')
@@ -116,7 +117,8 @@ export async function buildCoachingDrafts(
   })
   const bodyByC = group(datedRows(bodyR.data)), nutByC = group(datedRows(nutR.data)), trnByC = group(datedRows(trnR.data))
   const welByC = group(datedRows(welR.data)), labByC = group(datedRows(labR.data)), macroByC = group(macroRows)
-  const setsByC = group(datedRows(setsR.data))
+  // 熱身組／計時動作不算實做組數（note='熱身'／'計時'）
+  const setsByC = group(datedRows(workingSetsOnly(setsR.data)))
 
   const drafts = (clients as ClientRow[]).map((c) => {
     const input: WCInput = {

@@ -7,7 +7,10 @@
  * - `muscle_group` 常為 null → 各肌群組數改用「動作名稱關鍵字」推斷（MUSCLE_KEYWORDS）。
  * - 機械式動作常無 weight（只記 reps）→ 1RM/容量只能算「有重量」的動作；無重量的只算組數。
  * 推估 1RM 用 Epley：weight × (1 + reps/30)。
+ * 熱身組／計時動作（note='熱身'／'計時'）一律不算。
  */
+
+import { workingSetsOnly } from './training-set-kind'
 
 export type TrainingSetRow = {
   date: string
@@ -17,6 +20,8 @@ export type TrainingSetRow = {
   reps?: number | null
   rpe?: number | string | null
   is_main_lift?: boolean | null
+  /** '熱身'／'計時' = 不算正式組（見 lib/training-set-kind） */
+  note?: string | null
 }
 
 export type ExerciseProgress = {
@@ -134,7 +139,8 @@ export function canonicalExercise(raw: string): string {
 }
 
 export function computeTrainingProgress(sets: TrainingSetRow[], opts?: { now?: string }): TrainingProgress {
-  const rows = (sets || []).filter(s => s.date && s.exercise_name)
+  // 熱身組／計時動作不算 1RM、PR、訓練量、組數
+  const rows = workingSetsOnly(sets).filter(s => s.date && s.exercise_name)
   const now = opts?.now ?? rows.reduce((m, s) => (s.date > m ? s.date : m), rows[0]?.date ?? '1970-01-01')
 
   // ── 每個動作的 1RM 進程 ──

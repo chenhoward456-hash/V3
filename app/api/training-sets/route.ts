@@ -5,6 +5,7 @@ import { sanitizeTextField, rateLimit, getClientIP } from '@/lib/auth-middleware
 import { validateBody } from '@/lib/schemas/validate'
 import { trainingSetsSchema } from '@/lib/schemas/api'
 import { getClientAccessBlock } from '@/lib/active-client'
+import { isWorkingSet } from '@/lib/training-set-kind'
 
 const logger = createLogger('api-training-sets')
 const supabaseAdmin = createServiceSupabase()
@@ -122,7 +123,7 @@ export async function GET(request: NextRequest) {
 
     const { data: recentSets, error: recentError } = await supabaseAdmin
       .from('training_sets')
-      .select('exercise_name, muscle_group, weight, reps, rpe, is_main_lift, date, set_number')
+      .select('exercise_name, muscle_group, weight, reps, rpe, is_main_lift, date, set_number, note')
       .eq('client_id', resolvedId)
       .lt('date', date)
       .gte('date', sinceStr)
@@ -140,9 +141,12 @@ export async function GET(request: NextRequest) {
       weight: number | null
       reps: number | null
       num_sets: number
+      /** 那天這個動作的每一組正式組（總結「比上次同類型」補算用） */
+      sets: Array<{ weight: number | null; reps: number | null }>
     }> = {}
 
-    for (const s of recentSets ?? []) {
+    // 熱身組／計時動作不算「上次」（note='熱身'／'計時'，見 lib/training-set-kind）
+    for (const s of (recentSets ?? []).filter(isWorkingSet)) {
       const key = s.exercise_name as string
       const existing = lastByExercise[key]
       if (!existing) {
@@ -154,9 +158,11 @@ export async function GET(request: NextRequest) {
           weight: s.weight as number | null,
           reps: s.reps as number | null,
           num_sets: 1,
+          sets: [{ weight: s.weight as number | null, reps: s.reps as number | null }],
         }
       } else if (existing.date === s.date) {
         existing.num_sets += 1   // 同一天的其他組 → 累加組數
+        existing.sets.push({ weight: s.weight as number | null, reps: s.reps as number | null })
       }
       // 更舊日期的同名動作直接忽略
     }

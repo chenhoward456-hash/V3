@@ -13,6 +13,7 @@ import {
   estimateSessionMinutes,
 } from '@/lib/workout-session'
 import { useSessionDraftCount } from './workout/useSessionDraftCount'
+import { workingSetsOnly } from '@/lib/training-set-kind'
 
 interface TodayWorkoutProps {
   trainingPlan: TrainingPlan
@@ -170,8 +171,9 @@ export default function TodayWorkout({
         setLastByExercise(json.data.lastByExercise || {})
         const prev = json.data.lastSameType
         if (prev?.date && Array.isArray(prev.sets)) {
-          const tonnage = prev.sets.reduce(
-            (sum: number, s: { weight?: number | null; reps?: number | null }) => sum + (Number(s.weight) || 0) * (Number(s.reps) || 0),
+          // 熱身組／計時動作不算總量
+          const tonnage = workingSetsOnly(prev.sets as Array<{ weight?: number | null; reps?: number | null; note?: string | null }>).reduce(
+            (sum: number, s) => sum + (Number(s.weight) || 0) * (Number(s.reps) || 0),
             0
           )
           setLastSameType({ date: prev.date, tonnage })

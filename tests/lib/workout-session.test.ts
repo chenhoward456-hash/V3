@@ -125,10 +125,10 @@ describe('記組列（一組一列）', () => {
     const payload = sessionRowsToPayload(rows)
     expect(payload).toHaveLength(4)
     expect(payload.map(p => `${p.exercise_name}#${p.set_number}`)).toEqual(['傳統硬舉#1', '傳統硬舉#2', '槓鈴划船#1', '槓鈴划船#2'])
-    // 欄位與舊表單 expandSetRows 產出的完全相同
+    // 欄位與舊表單 expandSetRows 產出的相同，第五輪多帶 note（正式組 null；熱身／計時見 round5 測試）
     const legacy = expandSetRows([{ exercise_name: '傳統硬舉', muscle_group: '背', set_number: 1, num_sets: 1, weight: 140, reps: 6, rpe: 8, is_main_lift: true }])
-    expect(Object.keys(payload[0]).sort()).toEqual(Object.keys(legacy[0]).sort())
-    expect(payload[0]).toEqual(legacy[0])
+    expect(Object.keys(payload[0]).sort()).toEqual([...Object.keys(legacy[0]), 'note'].sort())
+    expect(payload[0]).toEqual({ ...legacy[0], note: null })
   })
 
   it('sessionStats：已完成、訓練量、比上次同進度', () => {

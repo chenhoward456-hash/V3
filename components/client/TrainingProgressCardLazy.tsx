@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import TrainingProgressCard from '@/components/client/TrainingProgressCard'
 import type { TrainingSetRow } from '@/lib/training-progress'
+import { workingSetsOnly } from '@/lib/training-set-kind'
 
 /**
  * 學員端的訓練進步卡：自己抓近 120 天逐組紀錄（不再塞進首屏 /api/clients payload）。
@@ -16,7 +17,8 @@ export default function TrainingProgressCardLazy({ clientCode }: { clientCode: s
     let alive = true
     fetch(`/api/training-sets-range?clientId=${encodeURIComponent(clientCode)}&days=120`)
       .then(r => r.json())
-      .then(d => { if (alive) setSets(Array.isArray(d?.data) ? d.data : []) })
+      // 熱身組／計時動作不算進步卡（computeTrainingProgress 內也會再濾一次）
+      .then(d => { if (alive) setSets(Array.isArray(d?.data) ? workingSetsOnly(d.data as TrainingSetRow[]) : []) })
       .catch(() => { if (alive) setSets([]) })
     return () => { alive = false }
   }, [clientCode])

@@ -45,7 +45,7 @@ export async function GET(request: NextRequest) {
 
   const { data: sets, error } = await supabase
     .from('training_sets')
-    .select('id, date, exercise_name, muscle_group, set_number, weight, reps, rpe, is_main_lift')
+    .select('id, date, exercise_name, muscle_group, set_number, weight, reps, rpe, is_main_lift, note')
     .eq('client_id', client.id)
     .gte('date', sinceStr)
     .order('date', { ascending: true })

@@ -33,7 +33,18 @@ const plan = {
 type Call = { url: string; init?: RequestInit }
 let calls: Call[] = []
 
-function setupFetch(savedToday: any[] = []) {
+const DEFAULT_LAST_SAME_TYPE = { date: '2026-11-26', sets: [
+  { exercise_name: '傳統硬舉', set_number: 1, weight: 140, reps: 6 },
+  { exercise_name: '傳統硬舉', set_number: 2, weight: 140, reps: 6 },
+] }
+const DEFAULT_LAST_BY_EXERCISE: Record<string, any> = {
+  槓鈴划船: { exercise_name: '槓鈴划船', weight: 80, reps: 8, num_sets: 2, date: '2026-11-26', muscle_group: null },
+}
+
+function setupFetch(
+  savedToday: any[] = [],
+  opts: { lastSameType?: { date: string | null; sets: any[] }; lastByExercise?: Record<string, any> } = {}
+) {
   calls = []
   globalThis.fetch = vi.fn(async (url: any, init?: RequestInit) => {
     const u = String(url)
@@ -44,11 +55,8 @@ function setupFetch(savedToday: any[] = []) {
     if (u.startsWith('/api/training-sets') && (!init || init.method !== 'POST')) {
       return json({ success: true, data: {
         sets: savedToday,
-        lastSameType: { date: '2026-11-26', sets: [
-          { exercise_name: '傳統硬舉', set_number: 1, weight: 140, reps: 6 },
-          { exercise_name: '傳統硬舉', set_number: 2, weight: 140, reps: 6 },
-        ] },
-        lastByExercise: { 槓鈴划船: { exercise_name: '槓鈴划船', weight: 80, reps: 8, num_sets: 2, date: '2026-11-26', muscle_group: null } },
+        lastSameType: opts.lastSameType ?? DEFAULT_LAST_SAME_TYPE,
+        lastByExercise: opts.lastByExercise ?? DEFAULT_LAST_BY_EXERCISE,
       } }) as any
     }
     if (u.startsWith('/api/training-logs')) return json({ success: true }) as any
@@ -84,9 +92,8 @@ describe('SessionLogger 記組流程', () => {
   it('勾組 → 存草稿；存檔送一組一列、含今天已存的組；成功後清草稿', async () => {
     // 今天已存過一組硬舉（進畫面前）
     setupFetch([{ exercise_name: '傳統硬舉', set_number: 1, weight: 140, reps: 6, rpe: 8, is_main_lift: true, muscle_group: null }])
-    renderLog()
+    renderLog({ openSessionRequest: true })
 
-    fireEvent.click(screen.getByText(/記錄每一組/))
     await waitFor(() => expect(screen.getByRole('dialog')).toBeInTheDocument())
     // 硬舉已存 1 組＋課表剩下的槓鈴划船 2 組 → 第一張展開的是硬舉？已完成 1/1 → 展開划船
     await waitFor(() => expect(screen.getByRole('heading', { name: '槓鈴划船' })).toBeInTheDocument())
@@ -97,6 +104,12 @@ describe('SessionLogger 記組流程', () => {
     expect(screen.getByRole('timer')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: '完成訓練 · 存檔' }))
+    // F7：划船還有 1 組沒勾 → 就地確認，還沒送出
+    const confirmCard = screen.getByRole('alertdialog', { name: '還有組沒勾' })
+    expect(confirmCard).toHaveTextContent('還有 1 組沒勾')
+    expect(confirmCard).toHaveTextContent('槓鈴划船 1 組')
+    expect(calls.some(c => c.url === '/api/training-logs')).toBe(false)
+    fireEvent.click(screen.getByRole('button', { name: '沒做，直接存' }))
 
     await waitFor(() => expect(calls.some(c => c.url === '/api/training-sets' && c.init?.method === 'POST')).toBe(true))
     const logCall = calls.find(c => c.url === '/api/training-logs')!
@@ -109,17 +122,70 @@ describe('SessionLogger 記組流程', () => {
     const setsCall = calls.find(c => c.url === '/api/training-sets' && c.init?.method === 'POST')!
     const setsBody = JSON.parse(String(setsCall.init!.body))
     expect(setsBody.sets).toEqual([
-      { exercise_name: '傳統硬舉', muscle_group: null, set_number: 1, weight: 140, reps: 6, rpe: 8, is_main_lift: true },
-      { exercise_name: '槓鈴划船', muscle_group: null, set_number: 1, weight: 80, reps: 8, rpe: null, is_main_lift: false },
+      { exercise_name: '傳統硬舉', muscle_group: null, set_number: 1, weight: 140, reps: 6, rpe: 8, is_main_lift: true, note: null },
+      { exercise_name: '槓鈴划船', muscle_group: null, set_number: 1, weight: 80, reps: 8, rpe: null, is_main_lift: false, note: null },
     ])
+    // F10：主項＝is_main_lift 的那組
+    expect(logBody).toMatchObject({ compound_lift: '傳統硬舉', compound_weight: 140, compound_reps: 6 })
 
     await waitFor(() => expect(window.localStorage.getItem(sessionDraftKey('test-client', DATE))).toBeNull())
+    // F8：存完顯示總結，按「完成」才關
+    const summary = await screen.findByLabelText('訓練總結')
+    expect(summary).toHaveTextContent('完成2 組')
+    // N4：這次 140×6＋80×8＝1480；上次同類型硬舉 2×140×6＝1680＋划船（那天沒做 → 補它自己的上一次 2×80×8）1280 → −50%
+    expect(summary).toHaveTextContent(/比上次同類型−50/)
+    expect(screen.getByRole('region', { name: '每個動作最佳組' })).toHaveTextContent('槓鈴划船80×8 · 1 組')
+    fireEvent.click(screen.getByRole('button', { name: '完成' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   })
+
+  it('全部勾完或略過 → 直接存（不跳確認）；略過的動作不送', async () => {
+    setupFetch([])
+    renderLog({ openSessionRequest: true })
+    await waitFor(() => expect(screen.getByRole('heading', { name: '傳統硬舉' })).toBeInTheDocument())
+    fireEvent.click(screen.getByRole('button', { name: '第 1 組完成' }))
+    fireEvent.click(screen.getByRole('button', { name: '第 2 組完成' }))
+    // 划船：⋯ → 略過
+    await waitFor(() => expect(screen.getByRole('heading', { name: '槓鈴划船' })).toBeInTheDocument())
+    fireEvent.click(screen.getByRole('button', { name: /槓鈴划船：更多/ }))
+    fireEvent.click(screen.getByRole('menuitem', { name: /略過/ }))
+    expect(screen.getByText('已略過')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '完成訓練 · 存檔' }))
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    await waitFor(() => expect(calls.some(c => c.url === '/api/training-sets' && c.init?.method === 'POST')).toBe(true))
+    const setsBody = JSON.parse(String(calls.find(c => c.url === '/api/training-sets' && c.init?.method === 'POST')!.init!.body))
+    expect(setsBody.sets.map((s: any) => s.exercise_name)).toEqual(['傳統硬舉', '傳統硬舉'])
+  })
+
+  it('換動作：沒勾的組改新名稱、總組數不變', async () => {
+    setupFetch([])
+    renderLog({ openSessionRequest: true })
+    await waitFor(() => expect(screen.getByRole('heading', { name: '傳統硬舉' })).toBeInTheDocument())
+    fireEvent.click(screen.getByRole('button', { name: /傳統硬舉：更多/ }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '換動作' }))
+    fireEvent.change(screen.getByRole('combobox', { name: '換成哪個動作' }), { target: { value: '羅馬尼亞硬舉' } })
+    fireEvent.click(screen.getByRole('button', { name: '換' }))
+    expect(await screen.findByRole('heading', { name: '羅馬尼亞硬舉' })).toBeInTheDocument()
+    expect(screen.getByText(/換自 傳統硬舉/)).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '傳統硬舉' })).not.toBeInTheDocument()
+    expect(screen.getByText(/\/ 4 組/)).toBeInTheDocument()
+  })
+
+  it('熱身組：點組號切「熱」，勾完休息 1:00，存檔 note=熱身、不算組數', async () => {
+    setupFetch([])
+    renderLog({ openSessionRequest: true })
+    await waitFor(() => expect(screen.getByRole('heading', { name: '傳統硬舉' })).toBeInTheDocument())
+    fireEvent.click(screen.getByRole('button', { name: '第 1 組：點一下改成熱身組' }))
+    expect(screen.getByRole('button', { name: '熱身組：點一下改回正式組' })).toHaveTextContent('熱')
+    expect(screen.getByText(/\/ 3 組/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '熱身組完成' }))
+    expect(screen.getByRole('timer')).toHaveAccessibleName(/1:00/)
+  })
+
 
   it('加動作：輸入俗名出動作庫建議（名稱＋器材），選了填入 name_zh；仍可自由輸入', async () => {
     setupFetch()
-    renderLog()
-    fireEvent.click(screen.getByText(/記錄每一組/))
+    renderLog({ openSessionRequest: true })
     const box = await screen.findByRole('combobox', { name: '新增動作名稱' })
     fireEvent.focus(box)
     fireEvent.change(box, { target: { value: '臥推' } })
@@ -142,16 +208,14 @@ describe('SessionLogger 記組流程', () => {
 
   it('關掉再開，進行中的組還在（草稿）', async () => {
     setupFetch([])
-    const { unmount } = renderLog()
-    fireEvent.click(screen.getByText(/記錄每一組/))
+    const { unmount } = renderLog({ openSessionRequest: true })
     await waitFor(() => expect(screen.getByRole('heading', { name: '傳統硬舉' })).toBeInTheDocument())
     fireEvent.click(screen.getAllByRole('button', { name: '第 1 組完成' })[0])
     await waitFor(() => expect(window.localStorage.getItem(sessionDraftKey('test-client', DATE))).not.toBeNull())
     unmount()
 
-    renderLog()
-    expect(screen.getByText(/有一場還沒存的訓練（已勾 1 組）/)).toBeInTheDocument()
-    fireEvent.click(screen.getByText(/接著記每一組/))
+    // 有教練課表：入口在上方課表卡（「接著記」），這裡用 openSessionRequest 模擬
+    renderLog({ openSessionRequest: true })
     await waitFor(() => expect(screen.getByText(/1/, { selector: 'b' })).toBeInTheDocument())
     expect(screen.getAllByRole('button', { name: '取消第 1 組完成' }).length).toBe(1)
   })
@@ -165,8 +229,7 @@ describe('SessionLogger 記組流程', () => {
       if (String(url).startsWith('/api/training-sets?')) await gate
       return (realFetch as any)(url, init)
     }) as any
-    renderLog()
-    fireEvent.click(screen.getByText(/記錄每一組/))
+    renderLog({ openSessionRequest: true })
     await waitFor(() => expect(screen.getByText('讀取今天已記的組…')).toBeInTheDocument())
     const skeleton = screen.getByRole('list', { name: /讀取中/ })
     expect(skeleton).toHaveTextContent('傳統硬舉')
@@ -187,9 +250,173 @@ describe('SessionLogger 記組流程', () => {
       if (u.startsWith('/api/training-sets?')) return { ok: false, json: async () => ({}) } as any
       return { ok: true, json: async () => ({}) } as any
     }) as any
-    renderLog()
-    fireEvent.click(screen.getByText(/記錄每一組/))
+    renderLog({ openSessionRequest: true })
     await waitFor(() => expect(screen.getByText(/還沒讀到今天已存的組/)).toBeInTheDocument())
     expect(screen.getByRole('button', { name: /勾完至少一組才能存/ })).toBeDisabled()
+  })
+
+  it('F12：有教練課表 → 表單收成「沒照課表練？快速打卡」，沒有第二顆記組按鈕；點開才出現原表單', () => {
+    setupFetch([])
+    renderLog()
+    expect(screen.queryByText(/記錄每一組/)).not.toBeInTheDocument()
+    expect(screen.queryByText('記錄訓練')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /沒照課表練？快速打卡/ }))
+    expect(screen.getByText('記錄訓練')).toBeInTheDocument()
+    expect(screen.queryByText(/記錄每一組/)).not.toBeInTheDocument()
+  })
+
+  it('F12：沒課表 → 照舊顯示表單與記組入口', () => {
+    setupFetch([])
+    renderLog({ trainingPlan: null })
+    expect(screen.getByText('記錄訓練')).toBeInTheDocument()
+    expect(screen.getByText(/記錄每一組/)).toBeInTheDocument()
+  })
+
+  it('F1／F2：計時動作沒有 kg 欄、顯示處方時間；勾完不跳休息；存 weight=null、note=計時', async () => {
+    setupFetch([])
+    const timedPlan = { name: 'X', days: [{ dayOfWeek: 1, label: 'Pull Day', exercises: [
+      { name: '90/90 呼吸', sets: '1', reps: '5分鐘' },
+      { name: '槓鈴划船', sets: '1', reps: '8', rpe: '8' },
+    ] }] }
+    renderLog({ trainingPlan: timedPlan, openSessionRequest: true })
+    const card = await screen.findByRole('region', { name: '90/90 呼吸' })
+    expect(card).toHaveTextContent('5 分鐘')
+    expect(card.querySelector('input[aria-label$="重量（公斤）"]')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '第 1 組完成' }))
+    expect(screen.queryByRole('timer')).not.toBeInTheDocument()
+    // 下一張划船（計時動作不算主項 → 划船是這天主項）：勾完 → 180 秒
+    await screen.findByRole('heading', { name: '槓鈴划船' })
+    fireEvent.click(screen.getByRole('button', { name: '第 1 組完成' }))
+    expect(screen.getByRole('timer')).toHaveAccessibleName(/3:00/)
+    fireEvent.click(screen.getByRole('button', { name: '完成訓練 · 存檔' }))
+    await waitFor(() => expect(calls.some(c => c.url === '/api/training-sets' && c.init?.method === 'POST')).toBe(true))
+    const setsBody = JSON.parse(String(calls.find(c => c.url === '/api/training-sets' && c.init?.method === 'POST')!.init!.body))
+    expect(setsBody.sets[0]).toMatchObject({ exercise_name: '90/90 呼吸', weight: null, reps: 5, note: '計時' })
+    const logBody = JSON.parse(String(calls.find(c => c.url === '/api/training-logs')!.init!.body))
+    // 組數只算正式組；主項不會選到計時動作
+    expect(logBody).toMatchObject({ sets: 1, compound_lift: '槓鈴划船', compound_weight: 80, compound_reps: 8 })
+  })
+
+  it('N4：上次同類型那天沒存逐組（快速打卡）→ 總結照樣用各動作的上一次算 ±%，不顯示「—」', async () => {
+    setupFetch([], {
+      lastSameType: { date: '2026-10-19', sets: [] },
+      lastByExercise: {
+        傳統硬舉: { exercise_name: '傳統硬舉', weight: 140, reps: 6, num_sets: 2, date: '2026-10-19', muscle_group: null,
+          sets: [{ weight: 140, reps: 6 }, { weight: 130, reps: 6 }] },
+        槓鈴划船: { exercise_name: '槓鈴划船', weight: 80, reps: 8, num_sets: 2, date: '2026-10-19', muscle_group: null,
+          sets: [{ weight: 80, reps: 8 }, { weight: 80, reps: 8 }] },
+      },
+    })
+    renderLog({ openSessionRequest: true })
+    await waitFor(() => expect(screen.getByRole('heading', { name: '傳統硬舉' })).toBeInTheDocument())
+    for (let i = 0; i < 2; i++) fireEvent.click(screen.getAllByRole('button', { name: /^第 \d 組完成$/ })[0])
+    await screen.findByRole('heading', { name: '槓鈴划船' })
+    for (let i = 0; i < 2; i++) fireEvent.click(screen.getAllByRole('button', { name: /^第 \d 組完成$/ })[0])
+    fireEvent.click(screen.getByRole('button', { name: '完成訓練 · 存檔' }))
+    const summary = await screen.findByLabelText('訓練總結')
+    // 這次 2×140×6＋2×80×8＝2960；上次 140×6＋130×6＋2×80×8＝2900 → +2%
+    expect(summary).toHaveTextContent(/比上次同類型\+2/)
+  })
+
+  it('N4：真的沒有上次資料才顯示「—」', async () => {
+    setupFetch([], { lastSameType: { date: null, sets: [] }, lastByExercise: {} })
+    renderLog({ openSessionRequest: true })
+    await waitFor(() => expect(screen.getByRole('heading', { name: '傳統硬舉' })).toBeInTheDocument())
+    fireEvent.change(screen.getAllByRole('textbox', { name: '第 1 組重量（公斤）' })[0], { target: { value: '100' } })
+    fireEvent.change(screen.getAllByRole('textbox', { name: '第 1 組次數' })[0], { target: { value: '5' } })
+    fireEvent.click(screen.getAllByRole('button', { name: '第 1 組完成' })[0])
+    fireEvent.click(screen.getByRole('button', { name: '完成訓練 · 存檔' }))
+    fireEvent.click(screen.getByRole('button', { name: '沒做，直接存' }))
+    const summary = await screen.findByLabelText('訓練總結')
+    expect(summary).toHaveTextContent('比上次同類型—')
+  })
+
+  it('N3：確認卡組數只算正式組，計時動作另外以「個動作」列', async () => {
+    setupFetch([])
+    const p = { name: 'X', days: [{ dayOfWeek: 1, label: 'Pull Day', exercises: [
+      { name: '槓鈴划船', sets: '3', reps: '8', rpe: '8' },
+      { name: '真空', sets: '3', reps: '15-20秒' },
+      { name: 'Posing', sets: '1', reps: '5分鐘' },
+    ] }] }
+    renderLog({ trainingPlan: p, openSessionRequest: true })
+    await screen.findByRole('heading', { name: '槓鈴划船' })
+    fireEvent.click(screen.getAllByRole('button', { name: '第 1 組完成' })[0])
+    // 頂端：已完成 1 / 3 組（不含計時）
+    expect(screen.getByText(/\/ 3 組/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '完成訓練 · 存檔' }))
+    const card = screen.getByRole('alertdialog', { name: '還有組沒勾' })
+    expect(card).toHaveTextContent('還有 2 組沒勾（另外 2 個計時動作沒做）')
+    expect(card).toHaveTextContent('槓鈴划船 2 組、真空（計時）、Posing（計時）')
+  })
+
+  it('N1：休息中按「完成訓練」跳出確認卡 → 倒數條縮成一行小條（只剩時間＋跳過），不跟確認卡疊', async () => {
+    setupFetch([])
+    renderLog({ openSessionRequest: true })
+    await screen.findByRole('heading', { name: '傳統硬舉' })
+    fireEvent.click(screen.getAllByRole('button', { name: '第 1 組完成' })[0])
+    expect(screen.getByRole('button', { name: '多休 15 秒' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '完成訓練 · 存檔' }))
+    expect(screen.getByRole('alertdialog', { name: '還有組沒勾' })).toBeInTheDocument()
+    expect(screen.getByRole('timer')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '多休 15 秒' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '跳過休息' })).toBeInTheDocument()
+    // 回去繼續 → 倒數條恢復完整
+    fireEvent.click(screen.getByRole('button', { name: '回去繼續' }))
+    expect(screen.getByRole('button', { name: '多休 15 秒' })).toBeInTheDocument()
+  })
+
+  it('N1：動作卡底部按鈕列有標記（休息時捲動要讓它露在倒數條上方）', async () => {
+    setupFetch([])
+    renderLog({ openSessionRequest: true })
+    const card = await screen.findByRole('region', { name: '傳統硬舉' })
+    const actions = card.querySelector('[data-card-actions="true"]')
+    expect(actions).not.toBeNull()
+    expect(actions).toHaveTextContent('＋ 加一組')
+  })
+
+  it('N2：收起的動作卡組數只算正式組，熱身另外寫；總結也只算正式組', async () => {
+    setupFetch([])
+    renderLog({ openSessionRequest: true })
+    await screen.findByRole('heading', { name: '傳統硬舉' })
+    // 划船先展開，加一組熱身、全部勾完
+    fireEvent.click(screen.getByRole('button', { name: /^2槓鈴划船/ }))
+    await screen.findByRole('heading', { name: '槓鈴划船' })
+    fireEvent.click(screen.getByRole('button', { name: '＋ 加熱身組' }))
+    fireEvent.change(screen.getByRole('textbox', { name: '熱身組重量（公斤）' }), { target: { value: '40' } })
+    fireEvent.change(screen.getByRole('textbox', { name: '熱身組次數' }), { target: { value: '10' } })
+    fireEvent.click(screen.getByRole('button', { name: '熱身組完成' }))
+    fireEvent.click(screen.getByRole('button', { name: '第 1 組完成' }))
+    fireEvent.click(screen.getByRole('button', { name: '第 2 組完成' }))
+    // 做完 → 收起、回到硬舉
+    await screen.findByRole('heading', { name: '傳統硬舉' })
+    expect(screen.getByRole('button', { name: /槓鈴划船/ })).toHaveTextContent('2/2 組 · 熱身 1 · 最佳 80×8')
+  })
+
+  it('換動作：原動作的教練備註保留成「原動作（X）教練備註」', async () => {
+    setupFetch([])
+    renderLog({ openSessionRequest: true })
+    await screen.findByRole('heading', { name: '傳統硬舉' })
+    expect(screen.getByText('每下都放回地板')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /傳統硬舉：更多/ }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '換動作' }))
+    fireEvent.change(screen.getByRole('combobox', { name: '換成哪個動作' }), { target: { value: '羅馬尼亞硬舉' } })
+    fireEvent.click(screen.getByRole('button', { name: '換' }))
+    const card = await screen.findByRole('region', { name: '羅馬尼亞硬舉' })
+    expect(card).toHaveTextContent('原動作（傳統硬舉）教練備註：每下都放回地板')
+  })
+
+  it('舊草稿（沒有 kind／skipped）讀進來當正式組', async () => {
+    setupFetch([])
+    window.localStorage.setItem(sessionDraftKey('test-client', DATE), JSON.stringify({
+      v: 1, date: DATE, trainingType: 'pull', planDow: 1, startedAt: Date.now(), updatedAt: Date.now(), meta: {},
+      rows: [
+        { id: 'a', exercise_name: '傳統硬舉', weight: 140, reps: 6, rpe: null, done: true, touched: true, is_main_lift: true, muscle_group: '', prevWeight: null, prevReps: null },
+        { id: 'b', exercise_name: '傳統硬舉', weight: 140, reps: 6, rpe: null, done: false, touched: false, is_main_lift: true, muscle_group: '', prevWeight: null, prevReps: null },
+      ],
+    }))
+    renderLog({ openSessionRequest: true })
+    await waitFor(() => expect(screen.getByRole('button', { name: '取消第 1 組完成' })).toBeInTheDocument())
+    expect(screen.getByRole('button', { name: '第 2 組完成' })).toBeInTheDocument()
+    expect(screen.getByText(/\/ 2 組/)).toBeInTheDocument()
   })
 })

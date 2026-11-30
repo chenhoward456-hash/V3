@@ -39,7 +39,7 @@ export async function GET(request: NextRequest) {
       supabase.from('nutrition_logs').select('date').eq('client_id', c.id),
       supabase.from('training_logs').select('date, training_type').eq('client_id', c.id),
       supabase.from('daily_wellness').select('date').eq('client_id', c.id),
-      supabase.from('training_sets').select('date, exercise_name, weight, reps, is_main_lift').eq('client_id', c.id).eq('is_main_lift', true),
+      supabase.from('training_sets').select('date, exercise_name, weight, reps, is_main_lift, note').eq('client_id', c.id).eq('is_main_lift', true),
     ])
     const firstLog = [w.data?.[0]?.date, ...(n.data ?? []).map(x => x.date), ...(t.data ?? []).map(x => x.date)]
       .filter(Boolean).sort()[0] as string | undefined

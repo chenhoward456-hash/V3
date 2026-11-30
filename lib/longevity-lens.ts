@@ -8,6 +8,7 @@
  */
 
 import { LAB_OPTIMAL_RANGES, HIGHER_IS_BETTER } from '@/utils/labStatus'
+import { isWorkingSet } from './training-set-kind'
 export type Horseman = 'cardio' | 'metabolic' | 'neuro' | 'cancer' | 'organ' | 'support'
 
 export const HORSEMAN_META: Record<Horseman, { label: string; why: string }> = {
@@ -380,11 +381,12 @@ export function estimateOneRepMax(weight: number, reps: number): number {
 }
 
 export function strengthByMonth(
-  sets: { date: string; exercise_name: string; weight: number | null; reps: number | null; is_main_lift: boolean | null }[],
+  sets: { date: string; exercise_name: string; weight: number | null; reps: number | null; is_main_lift: boolean | null; note?: string | null }[],
 ): StrengthPoint[] {
   const best = new Map<string, StrengthPoint>()
   for (const s of sets) {
-    if (!s.is_main_lift || !s.weight || !s.reps || s.reps > 12) continue
+    // 熱身組／計時動作不算 e1RM
+    if (!isWorkingSet(s) || !s.is_main_lift || !s.weight || !s.reps || s.reps > 12) continue
     const month = s.date.slice(0, 7)
     const key = `${s.exercise_name}|${month}`
     const e1rm = estimateOneRepMax(s.weight, s.reps)
