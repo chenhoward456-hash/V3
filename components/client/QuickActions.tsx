@@ -47,6 +47,10 @@ interface QuickActionsProps {
   lastMainLiftWeight?: number | null
   /** 記主項重量（寫進 training_logs.compound_weight + compound_lift） */
   onQuickCompoundWeight?: (weight: number) => Promise<boolean>
+  /** 體重卡頂端的「今天只有一件必做 · 量早晨體重」說明：跟輸入框同一張卡，中間不夾別的東西 */
+  mustDoSlot?: ReactNode
+  /** 接在體重卡後面、加分區外面的內容（例：首頁「＋ 記一餐」） */
+  afterWeightSlot?: ReactNode
   /** 額外放進「加分（可選）」區的內容（例：今日營養攝取卡） */
   bonusSlot?: ReactNode
   /** 加分區預設展開（預設 false = 收起來） */
@@ -298,8 +302,8 @@ function QuickTrainingInline({
   )
 }
 
-export default function QuickActions({ enabledSections, onNavigate, topSummary, showQuickWeight, onQuickWeight, todayWeight, showQuickNutrition, onQuickNutrition, showQuickSupplements, onQuickSupplements, showQuickWellness, onQuickWellness, todayEnergyLevel, showQuickTraining, onQuickTraining, todayMainLift, lastMainLiftWeight, onQuickCompoundWeight, todayTrainingType, todayLoggedSets, bonusSlot, bonusDefaultOpen }: QuickActionsProps) {
-  if (enabledSections.length === 0 && !bonusSlot) return null
+export default function QuickActions({ enabledSections, onNavigate, topSummary, showQuickWeight, onQuickWeight, todayWeight, showQuickNutrition, onQuickNutrition, showQuickSupplements, onQuickSupplements, showQuickWellness, onQuickWellness, todayEnergyLevel, showQuickTraining, onQuickTraining, todayMainLift, lastMainLiftWeight, onQuickCompoundWeight, todayTrainingType, todayLoggedSets, bonusSlot, bonusDefaultOpen, mustDoSlot, afterWeightSlot }: QuickActionsProps) {
+  if (enabledSections.length === 0 && !bonusSlot && !mustDoSlot && !afterWeightSlot) return null
 
   const hasWeight = !!(showQuickWeight && onQuickWeight)
   const hasSummaryLine = !!topSummary && (topSummary.todayCarbs != null || (topSummary.streak != null && topSummary.streak >= 3))
@@ -309,11 +313,19 @@ export default function QuickActions({ enabledSections, onNavigate, topSummary, 
   // 原本的「今天完成 x/y」進度條和「今天全部完成」拿掉了：五件都記完 ≠ 今天完成，體重記了就算完成。
   return (
     <>
-      {(hasWeight || hasSummaryLine) && (
-        <div className="bg-white border border-slate-200 rounded-2xl p-5 mb-3">
+      {(hasWeight || hasSummaryLine || mustDoSlot) && (
+        <div data-testid="quick-weight-card" className="bg-white border border-slate-200 rounded-2xl p-5 mb-3">
+          {/* 必做說明緊貼體重輸入框（同一張卡）；2026-12-02 前它是獨立一張卡，跟輸入框中間夾著「＋ 記一餐」 */}
+          {mustDoSlot && <div className={hasWeight || hasSummaryLine ? 'mb-3' : ''}>{mustDoSlot}</div>}
+
+          {/* 一鍵記今天體重（記完顯示數值＋改）
+              右邊留 pr-14（56px）：2026-12-02 驗收（390×844）體重列移到第一屏底部後，「記錄」鈕剛好在右下角
+              AI 顧問浮動鈕（right 16px、48px 寬）底下，點了會開聊天；跟 HomeMealEntry／TodayWorkout 同做法。 */}
+          {hasWeight && <div data-testid="quick-weight-row" className="pr-14 [&>div]:mb-0"><QuickWeightInline onSubmit={onQuickWeight!} recordedWeight={todayWeight} /></div>}
+
           {/* 一行摘要 — 只留「今天該吃多少碳水」這種操作資訊；體重/倒數已在備賽作戰室，不重複 */}
           {hasSummaryLine && topSummary && (
-            <div className={`flex items-center justify-between ${hasWeight ? 'mb-2.5' : ''}`}>
+            <div className={`flex items-center justify-between ${hasWeight ? 'mt-2.5' : ''}`}>
               <div className="flex items-center gap-2 text-sm text-gray-700">
                 {topSummary.todayCarbs != null && (
                   <span className="text-gray-500">今天碳水 <span className="font-semibold text-slate-700 tabular-nums">{topSummary.todayCarbs}g</span>（{topSummary.peakLabel || (topSummary.isTrainingDay ? '訓練日' : '休息日')}）</span>
@@ -324,11 +336,11 @@ export default function QuickActions({ enabledSections, onNavigate, topSummary, 
               )}
             </div>
           )}
-
-          {/* 一鍵記今天體重（記完顯示數值＋改） */}
-          {hasWeight && <div className="[&>div]:mb-0"><QuickWeightInline onSubmit={onQuickWeight!} recordedWeight={todayWeight} /></div>}
         </div>
       )}
+
+      {/* 加分區外面、體重卡後面（例：「＋ 記一餐」——要好找，但不能擋在必做跟輸入框中間） */}
+      {afterWeightSlot}
 
       <BonusCollapse defaultOpen={bonusDefaultOpen}>
         {enabledSections.length > 0 && (

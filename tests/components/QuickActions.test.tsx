@@ -80,6 +80,33 @@ describe('QuickActions', () => {
     expect(screen.getByText('nutrition-intake-card')).toBeInTheDocument()
   })
 
+  it('2026-12-02：必做說明跟體重輸入框同一張卡；「＋ 記一餐」排在體重卡後面、加分區外面', () => {
+    render(
+      <QuickActions
+        enabledSections={sections}
+        onNavigate={vi.fn()}
+        showQuickWeight
+        onQuickWeight={vi.fn().mockResolvedValue(true)}
+        mustDoSlot={<p>今天只有一件必做 · 量早晨體重</p>}
+        afterWeightSlot={<div data-testid="meal-entry">＋ 記一餐</div>}
+      />
+    )
+    const card = screen.getByTestId('quick-weight-card')
+    const mustDo = screen.getByText(/今天只有一件必做/)
+    const input = screen.getByLabelText('今天體重 (kg)')
+    expect(card).toContainElement(mustDo)
+    expect(card).toContainElement(input)
+    // 中間沒有夾記一餐：記一餐不在體重卡裡，且在卡片之後
+    const meal = screen.getByTestId('meal-entry')
+    expect(card).not.toContainElement(meal)
+    expect(card.compareDocumentPosition(meal) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    // 加分區還收著，記一餐照樣看得到
+    expect(screen.queryByText('Weight')).not.toBeInTheDocument()
+    expect(meal).toBeVisible()
+    // 體重列右邊留空給右下角 AI 顧問浮動鈕，「記錄」不會被蓋住
+    expect(screen.getByTestId('quick-weight-row').className).toMatch(/\bpr-14\b/)
+  })
+
   it('opens the bonus area by default when bonusDefaultOpen is set', () => {
     render(<QuickActions enabledSections={sections} onNavigate={vi.fn()} bonusDefaultOpen />)
     expect(screen.getByText('Weight')).toBeInTheDocument()

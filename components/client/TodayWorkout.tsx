@@ -1,11 +1,11 @@
 'use client'
 
-import { useState, useMemo, useEffect } from 'react'
+import { useState, useMemo, useEffect, useRef } from 'react'
 import { Check, ChevronRight } from 'lucide-react'
 import type { TrainingPlan, TrainingPlanExercise } from '@/hooks/useClientData'
 import { getCycleState, applyDeloadToDay, getTaipeiDayOfWeek, getTaipeiDayOfWeekOf, getTaipeiDateStr } from '@/lib/periodization'
 import { formatTaiwanMonthDayWeekday } from '@/lib/date-utils'
-import { labelToTrainingType, splitDisplayLabel, mainLiftOfPlanDay } from '@/lib/training-split'
+import { labelToTrainingType, splitDisplayLabel, mainLiftOfPlanDay, alternatePlanDayFor, planDayLabelParts } from '@/lib/training-split'
 import {
   firstInt,
   formatWeightReps,
@@ -116,8 +116,12 @@ export default function TodayWorkout({
     return duplicatedTypes.has(key) ? `${base}·${DAY_LABELS[day.dayOfWeek] ?? ''}` : base
   }
 
-  // 預設選哪個分化：①已記錄 → 記錄對應的分化 ②否則 → 今天星期排定的分化
-  const defaultDow = recordedDow ?? (hasScheduledToday ? todayDow : null)
+  // 軟排程：今天原定休息，但教練在某堂課 label 註明「週三或週四」→ 今天也帶那堂課。
+  // 只換顯示的課，碳水仍是休息日（學員真的記了重訓才換，見 StudentDashboard isTrainingDayResolved）。
+  const altDay = useMemo(() => alternatePlanDayFor(trainingPlan, todayDow), [trainingPlan, todayDow])
+
+  // 預設選哪個分化：①已記錄 → 記錄對應的分化 ②今天星期排定的分化 ③教練註明今天也可以練的那堂
+  const defaultDow = recordedDow ?? (hasScheduledToday ? todayDow : altDay?.dayOfWeek ?? null)
   // 實際顯示的分化：手動切換優先
   const effectiveDow = overrideDow ?? defaultDow
 
@@ -132,23 +136,43 @@ export default function TodayWorkout({
 
   // 今天已記錄為「休息」且沒手動切分化 → 顯示休息
   const isActualRest = todayTrainingType === 'rest' && overrideDow == null
+
+  // 選中的分化 chip 捲進橫向列可見範圍（2026-12-02 驗收 390 寬：今天那堂「D3 舉重日」排在第 3 顆，
+  // 一進來被切在右邊只露一半）。只捲 chip 列本身的 scrollLeft，不動整頁。
+  const chipRowRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const row = chipRowRef.current
+    if (!row) return
+    const el = row.querySelector<HTMLElement>('button[aria-pressed="true"]')
+    if (!el) return
+    const rowRect = row.getBoundingClientRect()
+    const elRect = el.getBoundingClientRect()
+    if (elRect.left >= rowRect.left && elRect.right <= rowRect.right) return
+    row.scrollLeft = Math.max(0, row.scrollLeft + (elRect.left - rowRect.left) - (rowRect.width - elRect.width) / 2)
+  }, [effectiveDow, trainingDays.length])
   const showPlan = !!todayPlan && !isActualRest
   // 這天已記過訓練（不是休息）→ 主卡標「今天已記錄 ✓」、按鈕改「查看／補記」
   const hasLoggedSession = todayLogged && !!todayTrainingType && todayTrainingType !== 'rest'
 
+  // 正在顯示的就是軟排程那堂（不算「換練」）
+  const isSoftScheduled = !!altDay && effectiveDow === altDay.dayOfWeek
   // 顯示的分化 ≠ 今天星期原定 → 提示（不管是自動跟記錄還是手動切）
-  const isSwitched = effectiveDow != null && effectiveDow !== todayDow
+  const isSwitched = effectiveDow != null && effectiveDow !== todayDow && !isSoftScheduled
   const scheduledDay = trainingDays.find(d => d.dayOfWeek === todayDow)
   const scheduledLabel = scheduledDay ? dayLabelOf(scheduledDay) : '休息'
   const defaultDay = defaultDow != null ? trainingDays.find(d => d.dayOfWeek === defaultDow) : null
   const defaultLabel = defaultDay ? dayLabelOf(defaultDay) : '休息'
 
   // 手動切分化 → 通知父層把下方記錄的訓練類型也預選好（沒切=null，父層沿用預設）
+  // 軟排程那堂也要通知：否則記錄表單沿用課表的「休息」，按「開始訓練」記完會存成休息。
+  // （只影響表單預選；macros 看的是 todayPlanType／實際紀錄，不受這裡影響）
+  const softDow = recordedDow == null && overrideDow == null && altDay ? altDay.dayOfWeek : null
   useEffect(() => {
     if (!onOverrideTypeChange) return
-    const day = overrideDow != null ? trainingDays.find(d => d.dayOfWeek === overrideDow) : null
+    const dow = overrideDow ?? softDow
+    const day = dow != null ? trainingDays.find(d => d.dayOfWeek === dow) : null
     onOverrideTypeChange(day ? labelToTrainingType(day.label) : null)
-  }, [overrideDow, trainingDays, onOverrideTypeChange])
+  }, [overrideDow, softDow, trainingDays, onOverrideTypeChange])
 
   // 一併把「目前是課表哪一天」告訴父層——拉A / 拉B 同類型，靠 dayOfWeek 才分得出來
   useEffect(() => {
@@ -235,7 +259,11 @@ export default function TodayWorkout({
           {isActualRest
             ? `原定：${scheduledLabel}。想練的話，下面點一個分化。`
             : showPlan
-            ? (isSwitched ? `${dayWord}原定：${scheduledLabel}。` : `教練排的。${dayWord}想換，下面點一下就好。`)
+            ? (isSwitched
+              ? `${dayWord}原定：${scheduledLabel}。`
+              : isSoftScheduled
+              ? `教練註明${dayWord}或${DAY_LABELS[altDay!.dayOfWeek]}都可以練。`
+              : `教練排的。${dayWord}想換，下面點一下就好。`)
             : `${dayWord}原定休息。想練別的？點下面的分化就會跳出對應動作。`}
         </p>
 
@@ -297,23 +325,30 @@ export default function TodayWorkout({
       {/* ── 分化切換 chip ── */}
       {trainingDays.length > 0 && (
         <div className="mt-4">
-          <div className="flex gap-2 overflow-x-auto pb-1 -mx-1 px-1">
+          <div ref={chipRowRef} data-testid="split-chip-row" className="flex gap-2 overflow-x-auto pb-1 -mx-1 px-1">
             {trainingDays.map(d => {
               const active = d.dayOfWeek === effectiveDow && !isActualRest
-              const isScheduled = d.dayOfWeek === todayDow
+              const isScheduled = d.dayOfWeek === todayDow || d.dayOfWeek === altDay?.dayOfWeek
+              // 括號裡的補充（「南屯：週三或週四」）放第二行，不跟名字擠一行被切掉
+              const hint = planDayLabelParts(d.label).hint
               return (
                 <button
                   key={d.dayOfWeek}
                   type="button"
                   onClick={() => setOverrideDow(d.dayOfWeek)}
                   aria-pressed={active}
-                  className={`shrink-0 h-8 px-3 rounded-full text-[13px] font-medium whitespace-nowrap border transition-colors ${
+                  className={`shrink-0 min-h-8 max-w-[16rem] px-3 flex flex-col justify-center text-[13px] font-medium border transition-colors ${
+                    hint ? 'py-1 rounded-2xl text-left leading-tight' : 'rounded-full whitespace-nowrap'
+                  } ${
                     active
                       ? 'bg-primary-600 border-primary-600 text-white'
                       : 'bg-white border-slate-200 text-slate-600'
                   }`}
                 >
-                  {dayLabelOf(d)}{isScheduled ? ` · ${dayWord}` : ''}
+                  <span className="block whitespace-nowrap">{dayLabelOf(d)}{isScheduled ? ` · ${dayWord}` : ''}</span>
+                  {hint && (
+                    <span className={`block text-[12px] font-normal break-words ${active ? 'text-white/80' : 'text-text-3'}`}>{hint}</span>
+                  )}
                 </button>
               )
             })}
@@ -343,8 +378,10 @@ export default function TodayWorkout({
         </button>
       </div>
 
+      {/* 右邊留 pr-14（56px）：右下角 AI 顧問浮動鈕（right 16px、寬 48px）會壓在卡片右緣，
+          「上次 BW×5」跟組數就是被它蓋住（2026-12-02 走查）。同 HomeMealEntry 的做法。 */}
       {showPlan && (
-        <div className="bg-white border border-slate-200 rounded-2xl px-4 py-3.5">
+        <div data-testid="today-exercise-list" className="bg-white border border-slate-200 rounded-2xl pl-4 pr-14 py-3.5">
           {exercises.map((ex, i) => {
             const isMain = ex.name === mainLift
             const last = lastByExercise[ex.name]
@@ -411,9 +448,10 @@ export default function TodayWorkout({
               )
             }
             return (
-              <div key={dow} className={`rounded-xl p-3 border ${highlight ? 'bg-primary-50 border-primary-200' : 'bg-white border-slate-200'}`}>
+              <div key={dow} className={`rounded-xl p-3 pr-14 border ${highlight ? 'bg-primary-50 border-primary-200' : 'bg-white border-slate-200'}`}>
                 <p className={`text-[13px] font-semibold mb-1.5 ${highlight ? 'text-primary-700' : 'text-slate-700'}`}>
                   {DAY_LABELS[dow]} — {dayLabelOf(day)}
+                  {(() => { const h = planDayLabelParts(day.label).hint; return h ? `（${h}）` : '' })()}
                   {tag && <span className="ml-1 text-primary-600">{tag}</span>}
                 </p>
                 <div className="space-y-0.5">
