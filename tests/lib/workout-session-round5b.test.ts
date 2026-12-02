@@ -77,7 +77,7 @@ describe('N2 收起的動作卡：組數只算正式組、熱身另寫', () => {
     let r = rowsFromPlan([{ name: '槓鈴划船', sets: '4', reps: '6' }], null, [], {})
     r = addWarmupSet(r, '槓鈴划船')
     r = r.map(x => ({ ...x, done: true }))
-    expect(exerciseSetCounts(r, '槓鈴划船')).toEqual({ workDone: 4, workTotal: 4, warmupDone: 1, warmupTotal: 1, skipped: 0 })
+    expect(exerciseSetCounts(r, '槓鈴划船')).toEqual({ workDone: 4, workTotal: 4, warmupDone: 1, warmupTotal: 1, dropDone: 0, dropTotal: 0, skipped: 0 })
     expect(formatCollapsedLine(r, '槓鈴划船', { timed: false, best: '75×6' })).toBe('4/4 組 · 熱身 1 · 最佳 75×6')
     const plain = rowsFromPlan([{ name: '面拉', sets: '3', reps: '15' }], null, [], {}).map(x => ({ ...x, done: true }))
     expect(formatCollapsedLine(plain, '面拉', { timed: false, best: '25×15' })).toBe('3/3 組 · 最佳 25×15')

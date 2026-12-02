@@ -30,7 +30,11 @@ import {
   readSessionDraft,
   writeSessionDraft,
   clearSessionDraft,
+  isAddonExercise,
+  markAddonRows,
+  addExercise,
 } from '@/lib/workout-session'
+import { studentFacingNote } from '@/lib/coach-note-filter'
 import { workingSetsOnly } from '@/lib/training-set-kind'
 import SessionLogger from './workout/SessionLogger'
 import { useSessionDraftCount } from './workout/useSessionDraftCount'
@@ -218,7 +222,9 @@ export default function TrainingLog({ todayTraining, trainingLogs, wellness, cli
           meta[ex.name.trim()] = {
             rx: formatPrescription(ex.sets, ex.reps),
             rpe: ex.rpe || null,
-            note: ex.note?.trim() || null,
+            // 學員端不顯示教練內部備註（「Howard…」「待確認」），DB 原文不動
+            note: studentFacingNote(ex.note),
+            addon: isAddonExercise(ex),
             // 處方是「5分鐘」「呼氣縮15-20秒」→ 計時動作
             timed: timedPrescription(ex.sets, ex.reps),
           }
@@ -249,6 +255,8 @@ export default function TrainingLog({ todayTraining, trainingLogs, wellness, cli
           rows = rowsFromLastSession(prevRows)
         }
 
+        // 加做動作（選配／每天都做）：DB 讀回的列不知道是不是加做 → 依課表標
+        rows = markAddonRows(rows, new Set(Object.keys(meta).filter(k => meta[k]?.addon)))
         setSessionRows(rows)
         setSessionMeta(meta)
         setLastTypeRows(prevRows)
@@ -309,14 +317,29 @@ export default function TrainingLog({ todayTraining, trainingLogs, wellness, cli
   }
 
   // F5：換動作。沒勾的組改新名稱（已勾的保留原名）、用新名稱的上次紀錄重算；處方沿用原本那格
-  const onReplaceExercise = (from: string, to: string) => {
-    setSessionRows(rows => replaceExercise(rows, from, to, lastTypeRows, lastByExercise))
+  const onReplaceExercise = (from: string, to: string, opts: { keepDone?: boolean; muscle?: string | null } = {}) => {
+    setSessionRows(rows => replaceExercise(rows, from, to, lastTypeRows, lastByExercise, { keepDone: opts.keepDone, muscleOf: () => opts.muscle ?? null }))
     setSessionMeta(m => {
       const src = m[from]
       if (!src || m[to]) return m
       return { ...m, [to]: metaForReplacement(src, from) }
     })
     setSessionDirty(true)
+  }
+
+  // B-e／B-g：臨時加動作 → 組數、kg／次數帶這個動作上次的（預填、沒勾），肌群從上次或動作庫帶
+  const onAddExercise = (name: string, muscle: string | null) => {
+    setSessionRows(rows => addExercise(rows, name, { lastSameTypeSets: lastTypeRows, lastByExercise, muscleOf: () => muscle }))
+    setSessionDirty(true)
+  }
+
+  // B-h：捨棄草稿（記組畫面裡已經確認過）→ 清本機草稿、重新從 DB 讀
+  const onDiscardDraft = () => {
+    clearSessionDraft(clientId, today)
+    setSessionDirty(false)
+    setSessionStartedAt(Date.now())
+    loadKeyRef.current = ''
+    setReloadSeq(n => n + 1)
   }
 
   // F8：總結畫面按「完成」→ 關掉；下次打開重新讀 DB（剛存的組才會出現）
@@ -1134,6 +1157,9 @@ export default function TrainingLog({ todayTraining, trainingLogs, wellness, cli
             skeleton={sessionSkeleton}
             records={records}
             onReplaceExercise={onReplaceExercise}
+            onAddExercise={onAddExercise}
+            onDiscardDraft={onDiscardDraft}
+            hasDraft={sessionDirty}
             submitting={submitting}
             onClose={() => setSessionOpen(false)}
             onFinish={() => handleSubmit({ fromSession: true })}

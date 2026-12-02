@@ -201,7 +201,10 @@ describe('SessionLogger 記組流程', () => {
 
     // 自由輸入（動作庫沒有的名稱）照樣能加
     fireEvent.change(box, { target: { value: '自創動作X' } })
-    expect(screen.queryByRole('listbox', { name: '動作建議' })).not.toBeInTheDocument()
+    // B-d：動作庫沒有 → 清單只剩一項「用「自創動作X」· 動作庫沒有 · 自訂動作」
+    const customList = screen.getByRole('listbox', { name: '動作建議' })
+    expect(customList.querySelectorAll('[role="option"]').length).toBe(1)
+    expect(customList).toHaveTextContent('自訂動作')
     fireEvent.click(screen.getByRole('button', { name: '加入' }))
     expect(await screen.findByRole('heading', { name: '自創動作X' })).toBeInTheDocument()
   })

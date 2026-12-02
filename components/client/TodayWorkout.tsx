@@ -8,12 +8,14 @@ import { formatTaiwanMonthDayWeekday } from '@/lib/date-utils'
 import { labelToTrainingType, splitDisplayLabel, mainLiftOfPlanDay, alternatePlanDayFor, planDayLabelParts, isWeightliftingLabel } from '@/lib/training-split'
 import {
   planSetTotals,
+  isAddonExercise,
   formatWeightReps,
   formatPrescription,
   estimateSessionMinutes,
 } from '@/lib/workout-session'
 import { useSessionDraftCount } from './workout/useSessionDraftCount'
 import { workingSetsOnly } from '@/lib/training-set-kind'
+import { studentFacingNote } from '@/lib/coach-note-filter'
 
 interface TodayWorkoutProps {
   trainingPlan: TrainingPlan
@@ -235,7 +237,8 @@ export default function TodayWorkout({
     originalRpe?: string
   }>
   // 組數跟記組畫面「0 / N 組」同一把尺（計時動作不算組）；預估時間仍含計時動作
-  const { workSets: totalSets, allSets } = planSetTotals(exercises)
+  // 動作數也排除計時暖身與加做（2026-12-02 走查：「8 動作／21 組」同卡兩種口徑）
+  const { workSets: totalSets, allSets, mainExercises, addonExercises, addonSets } = planSetTotals(exercises)
   const minutes = estimateSessionMinutes(allSets)
   const mainLift = mainLiftOfPlanDay(todayPlan)
   const readinessUi = readiness?.recommendedIntensity ? READINESS_UI[readiness.recommendedIntensity] : null
@@ -288,7 +291,7 @@ export default function TodayWorkout({
           <>
             <div className="flex mt-[18px] mb-4 border-y border-ink-600">
               {[
-                { v: String(exercises.length), l: '動作' },
+                { v: String(mainExercises || '—'), l: '動作' },
                 { v: String(totalSets || '—'), l: '組' },
                 { v: minutes ? `~${minutes}` : '—', l: '分鐘' },
               ].map((s, i) => (
@@ -298,6 +301,11 @@ export default function TodayWorkout({
                 </div>
               ))}
             </div>
+            {addonExercises > 0 && (
+              <p className="-mt-2 mb-4 text-[13px] text-on-ink-muted tabular-nums">
+                另有加做 {addonExercises} 個（{addonSets} 組），不算在上面
+              </p>
+            )}
 
             {readinessUi && (
               <div className="flex items-center gap-2 text-sm mb-4">
@@ -365,6 +373,8 @@ export default function TodayWorkout({
                 </button>
               )
             })}
+            {/* 尾端留 56px：滑到底時最後一顆 chip 不會躲在右下 AI 顧問鈕底下（375 寬走查 #1） */}
+            <span aria-hidden="true" data-testid="split-chip-tail" className="shrink-0 w-14" />
           </div>
           {overrideDow != null && overrideDow !== defaultDow && (
             <button
@@ -399,7 +409,9 @@ export default function TodayWorkout({
             const isMain = ex.name === mainLift
             const last = lastByExercise[ex.name]
             const lastStr = last ? formatWeightReps(last.weight, last.reps) : null
-            const hasNote = !!(ex.note && ex.note.trim())
+            // 學員端不顯示教練內部備註（「Howard…」「待確認」「暫掛」），教練端照舊看完整版
+            const shownNote = studentFacingNote(ex.note)
+            const isAddon = isAddonExercise(ex)
             return (
               <div key={i} className={`flex gap-3 py-3.5 first:pt-0.5 last:pb-0.5 ${i < exercises.length - 1 ? 'border-b border-slate-100' : ''}`}>
                 <span
@@ -412,7 +424,12 @@ export default function TodayWorkout({
                 </span>
                 <div className="flex-1 min-w-0">
                   <div className="flex justify-between gap-2">
-                    <span className="text-base font-semibold text-slate-900 break-words min-w-0">{ex.name}</span>
+                    <span className="text-base font-semibold text-slate-900 break-words min-w-0">
+                      {ex.name}
+                      {isAddon && (
+                        <span className="ml-1.5 align-[2px] text-[11px] font-semibold text-slate-600 bg-page border border-slate-200 rounded-md px-1.5 py-px whitespace-nowrap">加做</span>
+                      )}
+                    </span>
                     {lastStr && <span className="shrink-0 text-[13px] font-medium text-text-3 tabular-nums">上次 {lastStr}</span>}
                   </div>
                   <p className="text-sm text-slate-600 mt-0.5">
@@ -427,9 +444,9 @@ export default function TodayWorkout({
                     )}
                   </p>
                   {/* 教練備註：灰底框、不截字、可換行 */}
-                  {hasNote && (
+                  {shownNote && (
                     <div className="mt-2 bg-page rounded-[10px] px-2.5 py-2 text-[13px] leading-relaxed text-slate-600 whitespace-pre-wrap break-words">
-                      <b className="text-primary-700 font-semibold">教練：</b>{ex.note}
+                      <b className="text-primary-700 font-semibold">教練：</b>{shownNote}
                     </div>
                   )}
                 </div>
@@ -470,7 +487,9 @@ export default function TodayWorkout({
                 <div className="space-y-0.5">
                   {day.exercises.map((ex, i) => (
                     <div key={i} className="flex items-center gap-2 text-[13px] text-slate-600">
-                      <span className="font-medium text-slate-700 min-w-0 flex-1 break-words">{ex.name}</span>
+                      <span className="font-medium text-slate-700 min-w-0 flex-1 break-words">
+                        {ex.name}{isAddonExercise(ex) && <span className="text-text-3 font-normal">（加做）</span>}
+                      </span>
                       <span className="text-text-3 shrink-0 tabular-nums">
                         {formatPrescription(ex.sets, ex.reps)}
                         {ex.rpe ? ` · RPE ${ex.rpe}` : ''}

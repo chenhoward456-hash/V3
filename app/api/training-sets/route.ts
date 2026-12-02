@@ -68,6 +68,8 @@ export async function GET(request: NextRequest) {
       .select('*')
       .eq('client_id', resolvedId)
       .eq('date', date)
+      // 動作順序：POST 依畫面順序把 created_at 逐列 +1ms（見下）。舊資料同一批 created_at 相同 → 退回 set_number，跟以前一樣
+      .order('created_at', { ascending: true })
       .order('set_number', { ascending: true })
 
     if (todayError) {
@@ -104,6 +106,7 @@ export async function GET(request: NextRequest) {
           .select('*')
           .eq('client_id', resolvedId)
           .eq('date', lastSameTypeDate)
+          .order('created_at', { ascending: true })
           .order('set_number', { ascending: true })
 
         if (prevError) {
@@ -204,7 +207,11 @@ export async function POST(request: NextRequest) {
     const resolvedId = resolved.id
 
     // Sanitize note fields
-    const rows = sets.map((s) => ({
+    // 動作順序（記組畫面可以換序）：training_sets 沒有跨動作的順序欄，set_number 是「動作內第幾組」。
+    // 不加 DDL 的做法：同一批 insert 的 created_at 依陣列順序逐列 +1ms，GET 先排 created_at 再排 set_number。
+    const baseMs = Date.now()
+    const rows = sets.map((s, i) => ({
+      created_at: new Date(baseMs + i).toISOString(),
       client_id: resolvedId,
       date,
       exercise_name: s.exercise_name,
