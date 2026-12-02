@@ -127,7 +127,8 @@ export interface TodayHeadlineProps {
   carbsTarget: number | null
   weeklyTasks: WeeklyTasksData | null
   hasAttention: boolean
-  /** 近期有在記錄（streakDays>0）——沒有伺服器判定時，決定主線是「輕判定」還是「推去開始」 */
+  /** 近期有在記錄（近 14 天有任一筆，見 lib/recent-activity；不是看連續 streak）——
+   *  沒有伺服器判定時，決定主線是「輕判定」還是「推去開始（還沒開始追蹤）」 */
   recentlyActive: boolean
   /** 引擎即時判定（可缺）：偏離軌道時覆蓋判定與「今天就一件」，比 weekly cron 新鮮 */
   engine?: EngineActionInput | null

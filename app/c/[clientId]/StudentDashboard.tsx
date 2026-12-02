@@ -28,7 +28,8 @@ const SupplementModal = dynamic(() => import('@/components/client/SupplementModa
 const WellnessTrend = dynamic(() => import('@/components/client/WellnessTrend'), { ssr: false })
 const TrainingLog = dynamic(() => import('@/components/client/TrainingLog'), { ssr: false })
 import { isWeightTraining, TRAINING_TYPES } from '@/components/client/types'
-import { mainLiftOfPlanDay, compoundLiftOf, DEFAULT_COMPOUND_LIFT, planDayOf, scheduledTrainingType } from '@/lib/training-split'
+import { mainLiftOfPlanDay, compoundLiftOf, DEFAULT_COMPOUND_LIFT, planDayOf, scheduledTrainingType, alternatePlanDayFor } from '@/lib/training-split'
+import { hasRecentActivity } from '@/lib/recent-activity'
 import { getTaipeiDayOfWeekOf } from '@/lib/periodization'
 import { resolveDayTargets } from '@/lib/nutrition-day-targets'
 import TodayNutritionIntake from '@/components/client/TodayNutritionIntake'
@@ -888,8 +889,11 @@ export default function StudentDashboard() {
     (c.nutrition_enabled || showSelfManagedNutritionSetup) ? { id: 'nutrition', label: '飲食' } : null,
     c.supplement_enabled ? { id: 'supplement', label: '補品' } : null,
   ].filter(Boolean)) as { id: 'training' | 'nutrition' | 'supplement'; label: string }[]
+  // 軟排程（課表寫「週三或週四」、今天週三）也算有課 → 預設開訓練，不然只看到飲食、找不到開練入口。
+  // 只決定預設分頁；碳水仍看 todayPlanType（休息日），真的記了重訓才換。
+  const hasSoftPlanToday = !!alternatePlanDayFor(c.training_plan, selectedDow)
   const planSegDefault: 'training' | 'nutrition' | 'supplement' | null =
-    (c.training_enabled && todayPlanType && todayPlanType !== 'rest') ? 'training'
+    (c.training_enabled && ((todayPlanType && todayPlanType !== 'rest') || hasSoftPlanToday)) ? 'training'
     : planSegs.some(s => s.id === 'nutrition') ? 'nutrition'
     : planSegs[0]?.id ?? null
   const planSeg = planSegChoice && planSegs.some(s => s.id === planSegChoice) ? planSegChoice : planSegDefault
@@ -1060,7 +1064,10 @@ export default function StudentDashboard() {
               weeklyTasks={c.weekly_tasks}
               hasAttention={!!c.status && c.status !== 'normal'}
               onOpenLab={() => { setView('lab'); window.scrollTo({ top: 0, behavior: 'smooth' }) }}
-              recentlyActive={overallStreak > 0}
+              // 看「近 14 天有沒有任何紀錄」，不看連續 streak（昨天沒記就歸零 → 兩天前量過體重也被說「還沒開始追蹤」）
+              recentlyActive={overallStreak > 0 || hasRecentActivity(today, [
+                clientData.bodyData, clientData.nutritionLogs, clientData.trainingLogs, clientData.wellness,
+              ])}
               engine={nutritionEngineSuggestion}
             />
           </div>
@@ -1073,49 +1080,50 @@ export default function StudentDashboard() {
             而系統真正需要的只有體重（見 lib/implied-intake 的 estimateActualIntake：
             判斷該調處方還是修執行，只靠體重就算得出來）。
             原本寫「今天還有 N 項可記」把五件事並列，等於每天給四個失敗理由。 */}
+        {/* === QuickActions: 一鍵打卡（每天打開最常做的事，擺在判決卡前面，不用滑過 3 張卡才摸得到） ===
+            ⚠️ 2026-12-02 走查（390 寬）：順序原本是 必做說明卡 →「＋ 記一餐」→ 體重輸入框，
+            說明跟輸入框被記一餐隔開，體重要往下捲才摸得到。現在「必做」說明塞進 QuickActions 的體重卡頂端
+            （同一張卡），「＋ 記一餐」接在體重卡後面、仍在加分區外面。 */}
         {view === 'home' && isToday && (() => {
-          if (!c.body_composition_enabled) return null
-          const weightDone = !!(latestBodyData && latestBodyData.date === selectedDate)
-          const extras = [
-            c.nutrition_enabled ? !!todayNutrition : null,
-            (c.supplement_enabled && (c.supplements || []).length > 0) ? (todaySupplementStats.total > 0 && todaySupplementStats.completed === todaySupplementStats.total) : null,
-            c.wellness_enabled ? !!todayWellness : null,
-            c.training_enabled ? !!todayTraining : null,
-          ].filter(v => v !== null) as boolean[]
-          const extrasDone = extras.filter(Boolean).length
-          return (
-            <div className="border border-slate-200 bg-white rounded-2xl p-4 mb-3">
-              <p className="text-sm text-gray-700 leading-snug">
-                <span className="font-semibold text-gray-900">今天只有一件必做</span>
-                {' · '}
-                {weightDone
-                  ? <span className="text-emerald-700 font-semibold">體重記好了，今天就算完成</span>
-                  : <span className="text-slate-500">量早晨體重（其他都是加分，沒空就跳過）</span>}
-              </p>
-              {weightDone && extras.length > 0 && (
-                <p className="text-[11px] text-slate-400 mt-1 tabular-nums">
-                  另外記了 {extrasDone}/{extras.length} 項加分的 —— 記了我更看得懂你的狀況，但不記也不影響判斷
+          // 必做說明：只給有開體重的學員（沒開體重就沒有「必做」可講）
+          const mustDoNode = c.body_composition_enabled ? (() => {
+            const weightDone = !!(latestBodyData && latestBodyData.date === selectedDate)
+            const extras = [
+              c.nutrition_enabled ? !!todayNutrition : null,
+              (c.supplement_enabled && (c.supplements || []).length > 0) ? (todaySupplementStats.total > 0 && todaySupplementStats.completed === todaySupplementStats.total) : null,
+              c.wellness_enabled ? !!todayWellness : null,
+              c.training_enabled ? !!todayTraining : null,
+            ].filter(v => v !== null) as boolean[]
+            const extrasDone = extras.filter(Boolean).length
+            return (
+              <>
+                <p className="text-sm text-gray-700 leading-snug">
+                  <span className="font-semibold text-gray-900">今天只有一件必做</span>
+                  {' · '}
+                  {weightDone
+                    ? <span className="text-emerald-700 font-semibold">體重記好了，今天就算完成</span>
+                    : <span className="text-slate-500">量早晨體重（其他都是加分，沒空就跳過）</span>}
                 </p>
-              )}
-            </div>
-          )
-        })()}
-
-        {/* 記一餐的入口放在加分區外面（2026-11-30：要記早餐找不到，入口藏在收合的「加分（可選）」裡）。
-            只在有「必做」卡的學員顯示——沒開體重的學員加分區本來就攤開，營養卡裡就有「＋ 記一餐」。 */}
-        {view === 'home' && isToday && c.body_composition_enabled && showNutritionIntake && (
-          <HomeMealEntry
-            clientId={c.unique_code}
-            date={today}
-            intake={todayNutrition}
-            target={homeNutrition}
-            simpleMode={c.simple_mode}
-            onMutate={mutateAndRefreshEngine}
-          />
-        )}
-
-        {/* === QuickActions: 一鍵打卡（每天打開最常做的事，擺在判決卡前面，不用滑過 3 張卡才摸得到） === */}
-        {view === 'home' && isToday && (() => {
+                {weightDone && extras.length > 0 && (
+                  <p className="text-[11px] text-slate-400 mt-1 tabular-nums">
+                    另外記了 {extrasDone}/{extras.length} 項加分的 —— 記了我更看得懂你的狀況，但不記也不影響判斷
+                  </p>
+                )}
+              </>
+            )
+          })() : null
+          // 記一餐的入口放在加分區外面（2026-11-30：要記早餐找不到，入口藏在收合的「加分（可選）」裡）。
+          // 只在有「必做」卡的學員顯示——沒開體重的學員加分區本來就攤開，營養卡裡就有「＋ 記一餐」。
+          const mealEntryNode = (c.body_composition_enabled && showNutritionIntake) ? (
+            <HomeMealEntry
+              clientId={c.unique_code}
+              date={today}
+              intake={todayNutrition}
+              target={homeNutrition}
+              simpleMode={c.simple_mode}
+              onMutate={mutateAndRefreshEngine}
+            />
+          ) : null
           const sections = [
             ...(c.body_composition_enabled ? [{ id: 'section-body', icon: <Scale size={16} className="text-slate-500" />, label: '體重', completed: !!latestBodyData && latestBodyData.date === selectedDate }] : []),
             // 有新「今日營養攝取」卡時拿掉飲食 tile（重複）；沒卡的學員（無 target）保留舊 tile 才有地方記
@@ -1162,6 +1170,8 @@ export default function StudentDashboard() {
           })() : null
           return (
           <QuickActions
+            mustDoSlot={mustDoNode}
+            afterWeightSlot={mealEntryNode}
             bonusSlot={nutritionIntakeNode}
             // 沒開體重的學員沒有「必做」可看 → 加分區直接攤開，不然首頁什麼都沒有
             bonusDefaultOpen={!c.body_composition_enabled}

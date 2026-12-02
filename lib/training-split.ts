@@ -27,15 +27,28 @@ const TYPE_DISPLAY: Record<string, { zh: string; emoji: string }> = {
  * 對不到 training_type 時回原 label（保留教練自訂命名）。
  */
 export function splitDisplayLabel(label: string | null | undefined, withEmoji = false): string {
+  // 舉重日：type 借 full_body 只為了算重訓日碳水，顯示一律保留教練取的名字（「D3 舉重日」），不寫「全身」
+  if (isWeightliftingLabel(label)) {
+    const name = planDayLabelParts(label).name
+    return withEmoji ? `🏋️ ${name}` : name
+  }
   const type = labelToTrainingType(label)
   const d = type ? TYPE_DISPLAY[type] : null
   if (!d) return label || ''
   return withEmoji ? `${d.emoji} ${d.zh}` : d.zh
 }
 
+// 奧林匹克舉重（抓舉／挺舉）。training_type 沒有專屬值（CHECK 只允許 push/pull/legs/full_body/
+// upper_body/cardio/rest/chest/shoulder/arms，見 docs/SCHEMA.md），借 full_body 讓 isWeightTraining=true。
+const WEIGHTLIFTING_RE = /舉重|抓舉|挺舉|奧運|weightlifting|olympic|snatch/i
+export function isWeightliftingLabel(label: string | null | undefined): boolean {
+  return !!label && WEIGHTLIFTING_RE.test(label)
+}
+
 export function labelToTrainingType(label: string | null | undefined): string | null {
   const l = (label || '').toLowerCase()
   if (!l) return null
+  if (WEIGHTLIFTING_RE.test(l)) return 'full_body'
   if (/upper|上肢/.test(l)) return 'upper_body'
   if (/lower|下肢/.test(l)) return 'legs'
   if (/push|推/.test(l)) return 'push'
@@ -101,4 +114,63 @@ export function scheduledTrainingType(
   const day = planDayOf(plan, dow)
   if (!day) return 'rest'
   return labelToTrainingType(day.label)
+}
+
+// ─────────────────────────────────────────────
+// 課表 label 裡教練註明的「也可以在哪幾天練」（軟排程）
+// ─────────────────────────────────────────────
+// 例：「D3 舉重日 · 抓舉 + 挺舉（南屯：週三或週四）」排在 dayOfWeek=4，但週三也可以練。
+// ⚠️ 單一真相：TodayWorkout 主卡／分化 chip、學員頁計畫分頁預設都走這裡，別在元件裡再寫 regex。
+// 只影響「顯示哪堂課、預設開哪個分頁」——碳水仍跟 dayOfWeek／實際紀錄走（見 scheduledTrainingType）。
+
+const DOW_CHAR: Record<string, number> = {
+  一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 日: 7, 天: 7,
+  '1': 1, '2': 2, '3': 3, '4': 4, '5': 5, '6': 6, '7': 7,
+}
+const DAY_PREFIX = '(?:週|周|星期|禮拜)'
+const DAY_CHAR = '[一二三四五六日天1-7]'
+const DAY_SEP = '\\s*(?:或是|或|／|/|、|,|，|跟|和|or)\\s*'
+// 「週三或週四」「週三／週四」「週三、週四」「週三或四」都吃
+// （省略「週」字頭時只認中文星期字，免得「週三, 2 組」把 2 當週二）
+const DAY_GROUP_RE = new RegExp(`${DAY_PREFIX}${DAY_CHAR}(?:${DAY_SEP}(?:${DAY_PREFIX}${DAY_CHAR}|[一二三四五六日天]))*`, 'gi')
+const DAY_CHAR_RE = new RegExp(DAY_CHAR, 'g')
+const DAY_PREFIX_RE = new RegExp(DAY_PREFIX, 'g')
+
+/** label 裡提到的星期（1=週一 … 7=週日），去重、照出現順序。例：「週三或週四」→ [3, 4] */
+export function parseLabelDays(label: string | null | undefined): number[] {
+  if (!label) return []
+  const out: number[] = []
+  for (const m of label.match(DAY_GROUP_RE) ?? []) {
+    // 先拿掉「星期／禮拜」字頭（「星期」的「期」不是星期字，但「禮拜」「星期」本身都不含 DAY_CHAR）
+    for (const ch of m.replace(DAY_PREFIX_RE, ' ').match(DAY_CHAR_RE) ?? []) {
+      const d = DOW_CHAR[ch]
+      if (d && !out.includes(d)) out.push(d)
+    }
+  }
+  return out
+}
+
+/**
+ * 這個星期沒有剛好排在這天的課，但某一天的 label 註明「也可以在這天練」→ 回那一天；否則 null。
+ * 例：課表 dayOfWeek=4「…（週三或週四）」，dow=3 → 回週四那堂；dow=2 → null；dow=4 → null（本來就排）。
+ */
+export function alternatePlanDayFor<D extends { dayOfWeek: number; label?: string | null }>(
+  plan: PlanLike<D>,
+  dow: number
+): D | null {
+  if (!plan?.days?.length) return null
+  if (planDayOf(plan, dow)) return null
+  return plan.days.find((d) => d.dayOfWeek !== dow && parseLabelDays(d.label).includes(dow)) ?? null
+}
+
+/**
+ * 把 label 拆成短名＋括號裡的補充說明，給 chip 兩行顯示用（不截字）。
+ * 「D3 舉重日 · 抓舉 + 挺舉（南屯：週三或週四）」→ { name: 'D3 舉重日', hint: '南屯：週三或週四' }
+ */
+export function planDayLabelParts(label: string | null | undefined): { name: string; hint: string | null } {
+  const raw = (label || '').trim()
+  const paren = raw.match(/[（(]([^（）()]*)[）)]/)
+  const hint = paren ? paren[1].trim() || null : null
+  const name = raw.replace(/[（(][^（）()]*[）)]/g, '').split(/\s*[·・]\s*/)[0].trim()
+  return { name: name || raw, hint }
 }
