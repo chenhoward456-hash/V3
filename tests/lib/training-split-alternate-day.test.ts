@@ -6,6 +6,7 @@ import {
   labelToTrainingType,
   splitDisplayLabel,
   scheduledTrainingType,
+  isWeightliftingLabel,
 } from '@/lib/training-split'
 import { isWeightTraining } from '@/components/client/types'
 
@@ -88,6 +89,22 @@ describe('舉重日的 training_type 與顯示', () => {
     expect(isWeightTraining(scheduledTrainingType(plan, 4))).toBe(true)
     expect(scheduledTrainingType(plan, 3)).toBe('rest')
     expect(isWeightTraining(scheduledTrainingType(plan, 3))).toBe(false)
+  })
+})
+
+describe('括號裡的註記不影響分化判斷（2026-12-02 正式站「D3 舉重日·週四」）', () => {
+  const D2 = 'D2 推A 上胸 + 寬肩 + 三頭（週二·舉重日前一天刻意不練背）'
+  it('推日 label 括號提到「舉重日前一天…不練背」→ 仍是 push，不是 full_body／pull', () => {
+    expect(labelToTrainingType(D2)).toBe('push')
+    expect(isWeightliftingLabel(D2)).toBe(false)
+    expect(splitDisplayLabel(D2)).toBe('推')
+  })
+  it('D3 舉重日（括號是地點／星期）→ 仍是 full_body、仍是舉重日', () => {
+    expect(labelToTrainingType(D3)).toBe('full_body')
+    expect(isWeightliftingLabel(D3)).toBe(true)
+  })
+  it('整個 label 都在括號裡 → 退回看原文', () => {
+    expect(labelToTrainingType('（拉）')).toBe('pull')
   })
 })
 

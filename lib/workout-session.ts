@@ -316,6 +316,19 @@ export function rowsFromPlan(
     })
 }
 
+/**
+ * 課表卡（主卡「N 組／~M 分鐘」）用的組數，跟記組畫面同一套規則：
+ * 照 rowsFromPlan 開列，再用 sessionStats 數正式組（計時動作不算進組數）。
+ * allSets 含計時動作——給預估時間用（那 5 分鐘呼吸人還是要做）。
+ * ⚠️ 別在元件裡再用 firstInt(ex.sets) 自己加總，會跟記組畫面「0 / N 組」對不上（2026-12-02 走查 28 vs 27）。
+ */
+export function planSetTotals(
+  exercises: { name: string; sets?: string; reps?: string }[]
+): { workSets: number; allSets: number } {
+  const rows = rowsFromPlan(exercises, null, [], {})
+  return { workSets: sessionStats(rows).total, allSets: rows.length }
+}
+
 /** 沒課表：用上次同類型那天的逐組當骨架（熱身／計時照原樣） */
 export function rowsFromLastSession(lastSameTypeSets: DbSet[]): SessionSetRow[] {
   return rowsFromSaved(lastSameTypeSets, lastSameTypeSets, {}).map(r => ({ ...r, rpe: null, done: false, touched: false, note: null }))

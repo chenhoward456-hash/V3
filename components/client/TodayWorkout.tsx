@@ -5,9 +5,9 @@ import { Check, ChevronRight } from 'lucide-react'
 import type { TrainingPlan, TrainingPlanExercise } from '@/hooks/useClientData'
 import { getCycleState, applyDeloadToDay, getTaipeiDayOfWeek, getTaipeiDayOfWeekOf, getTaipeiDateStr } from '@/lib/periodization'
 import { formatTaiwanMonthDayWeekday } from '@/lib/date-utils'
-import { labelToTrainingType, splitDisplayLabel, mainLiftOfPlanDay, alternatePlanDayFor, planDayLabelParts } from '@/lib/training-split'
+import { labelToTrainingType, splitDisplayLabel, mainLiftOfPlanDay, alternatePlanDayFor, planDayLabelParts, isWeightliftingLabel } from '@/lib/training-split'
 import {
-  firstInt,
+  planSetTotals,
   formatWeightReps,
   formatPrescription,
   estimateSessionMinutes,
@@ -37,6 +37,11 @@ interface TodayWorkoutProps {
 const DAY_LABELS: Record<number, string> = {
   1: '週一', 2: '週二', 3: '週三', 4: '週四', 5: '週五', 6: '週六', 7: '週日',
 }
+
+// 「同一分化排兩天要補星期」的比對 key。
+// 舉重日顯示的是教練取的名字（「D3 舉重日」），不是「全身」→ 用名字比，不跟真的全身日算成重複。
+const dupKeyOf = (label?: string | null) =>
+  isWeightliftingLabel(label) ? `wl:${planDayLabelParts(label).name}` : labelToTrainingType(label) || label || ''
 
 type LastByExercise = Record<string, { weight: number | null; reps: number | null; date: string }>
 type Readiness = {
@@ -103,17 +108,21 @@ export default function TodayWorkout({
   const duplicatedTypes = useMemo(() => {
     const count: Record<string, number> = {}
     for (const d of trainingDays) {
-      const key = labelToTrainingType(d.label) || d.label || ''
+      const key = dupKeyOf(d.label)
       count[key] = (count[key] || 0) + 1
     }
     return new Set(Object.keys(count).filter(k => count[k] > 1))
   }, [trainingDays])
 
-  const dayLabelOf = (day: { label?: string; dayOfWeek: number } | null | undefined, withEmoji = false) => {
+  const dayLabelOf = (
+    day: { label?: string; dayOfWeek: number } | null | undefined,
+    withEmoji = false,
+    opts: { noWeekday?: boolean } = {}
+  ) => {
     if (!day) return ''
     const base = splitDisplayLabel(day.label, withEmoji)
-    const key = labelToTrainingType(day.label) || day.label || ''
-    return duplicatedTypes.has(key) ? `${base}·${DAY_LABELS[day.dayOfWeek] ?? ''}` : base
+    if (opts.noWeekday) return base
+    return duplicatedTypes.has(dupKeyOf(day.label)) ? `${base}·${DAY_LABELS[day.dayOfWeek] ?? ''}` : base
   }
 
   // 軟排程：今天原定休息，但教練在某堂課 label 註明「週三或週四」→ 今天也帶那堂課。
@@ -225,8 +234,9 @@ export default function TodayWorkout({
     originalSets?: string
     originalRpe?: string
   }>
-  const totalSets = exercises.reduce((sum, ex) => sum + (firstInt(ex.sets) ?? 0), 0)
-  const minutes = estimateSessionMinutes(totalSets)
+  // 組數跟記組畫面「0 / N 組」同一把尺（計時動作不算組）；預估時間仍含計時動作
+  const { workSets: totalSets, allSets } = planSetTotals(exercises)
+  const minutes = estimateSessionMinutes(allSets)
   const mainLift = mainLiftOfPlanDay(todayPlan)
   const readinessUi = readiness?.recommendedIntensity ? READINESS_UI[readiness.recommendedIntensity] : null
   const rpeRange = readiness?.modeRecommendation?.targetRpeRange
@@ -253,7 +263,8 @@ export default function TodayWorkout({
         </div>
 
         <h2 className="text-[30px] font-extrabold tracking-[-0.04em] leading-tight mt-1.5 mb-0.5 text-on-ink">
-          {isActualRest ? `${dayWord}休息` : showPlan ? dayLabelOf(todayPlan) : `${dayWord}是休息日`}
+          {/* 軟排程那堂不補星期：週三標題寫「D3 舉重日·週四」會讓人以為日期錯了；副標已講「今天或週四都可以練」 */}
+          {isActualRest ? `${dayWord}休息` : showPlan ? dayLabelOf(todayPlan, false, { noWeekday: isSoftScheduled }) : `${dayWord}是休息日`}
         </h2>
         <p className="text-sm text-on-ink-muted">
           {isActualRest
@@ -345,7 +356,9 @@ export default function TodayWorkout({
                       : 'bg-white border-slate-200 text-slate-600'
                   }`}
                 >
-                  <span className="block whitespace-nowrap">{dayLabelOf(d)}{isScheduled ? ` · ${dayWord}` : ''}</span>
+                  <span className="block whitespace-nowrap">
+                    {dayLabelOf(d, false, { noWeekday: d.dayOfWeek === altDay?.dayOfWeek })}{isScheduled ? ` · ${dayWord}` : ''}
+                  </span>
                   {hint && (
                     <span className={`block text-[12px] font-normal break-words ${active ? 'text-white/80' : 'text-text-3'}`}>{hint}</span>
                   )}

@@ -41,12 +41,22 @@ export function splitDisplayLabel(label: string | null | undefined, withEmoji = 
 // 奧林匹克舉重（抓舉／挺舉）。training_type 沒有專屬值（CHECK 只允許 push/pull/legs/full_body/
 // upper_body/cardio/rest/chest/shoulder/arms，見 docs/SCHEMA.md），借 full_body 讓 isWeightTraining=true。
 const WEIGHTLIFTING_RE = /舉重|抓舉|挺舉|奧運|weightlifting|olympic|snatch/i
+
+// 判斷分化只看 label 正文，不看括號裡的補充說明：
+// 「D2 推A 上胸 + 寬肩 + 三頭（週二·舉重日前一天刻意不練背）」括號裡的「舉重日」「背」是註記，不是這天練什麼
+// （2026-12-02 走查：被判成舉重日 → 跟 D3 一起算全身日兩次 → 主卡變「D3 舉重日·週四」）。
+// 整個 label 都在括號裡（去掉就空了）才退回看原文。
+function labelBody(label: string | null | undefined): string {
+  const raw = (label || '').trim()
+  return raw.replace(/[（(][^（）()]*[）)]/g, '').trim() || raw
+}
+
 export function isWeightliftingLabel(label: string | null | undefined): boolean {
-  return !!label && WEIGHTLIFTING_RE.test(label)
+  return !!label && WEIGHTLIFTING_RE.test(labelBody(label))
 }
 
 export function labelToTrainingType(label: string | null | undefined): string | null {
-  const l = (label || '').toLowerCase()
+  const l = labelBody(label).toLowerCase()
   if (!l) return null
   if (WEIGHTLIFTING_RE.test(l)) return 'full_body'
   if (/upper|上肢/.test(l)) return 'upper_body'
@@ -171,6 +181,6 @@ export function planDayLabelParts(label: string | null | undefined): { name: str
   const raw = (label || '').trim()
   const paren = raw.match(/[（(]([^（）()]*)[）)]/)
   const hint = paren ? paren[1].trim() || null : null
-  const name = raw.replace(/[（(][^（）()]*[）)]/g, '').split(/\s*[·・]\s*/)[0].trim()
+  const name = labelBody(raw).split(/\s*[·・]\s*/)[0].trim()
   return { name: name || raw, hint }
 }

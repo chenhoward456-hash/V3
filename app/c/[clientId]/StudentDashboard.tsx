@@ -919,6 +919,32 @@ export default function StudentDashboard() {
     )
   }
 
+  // 首頁一句判定（「有在記錄，保持…」長文案）。有開體重 → 排在體重卡＋記一餐後面（QuickActions headlineSlot）；
+  // 沒開體重 → 照舊跟主視覺放在同一張 hero 卡。見下方「今日主線」註解。
+  const todayHeadlineNode = (
+    <TodayHeadline
+      hideVerdictNumbers={!!c.body_composition_enabled}
+      daysSinceLastWeight={latestByField.weight?.date ? Math.round((Date.parse(today) - Date.parse(latestByField.weight.date)) / 86400000) : null}
+      goalType={c.goal_type ?? null}
+      prepPhase={c.prep_phase || null}
+      competitionDate={c.competition_date || null}
+      isCompetition={isCompetition}
+      targetWeight={c.target_weight ?? null}
+      isTrainingDay={isTrainingDayResolved}
+      carbsTrainingDay={c.carbs_training_day ?? null}
+      carbsRestDay={c.carbs_rest_day ?? null}
+      carbsTarget={c.carbs_target ?? null}
+      weeklyTasks={c.weekly_tasks}
+      hasAttention={!!c.status && c.status !== 'normal'}
+      onOpenLab={() => { setView('lab'); window.scrollTo({ top: 0, behavior: 'smooth' }) }}
+      // 看「近 14 天有沒有任何紀錄」，不看連續 streak（昨天沒記就歸零 → 兩天前量過體重也被說「還沒開始追蹤」）
+      recentlyActive={overallStreak > 0 || hasRecentActivity(today, [
+        clientData.bodyData, clientData.nutritionLogs, clientData.trainingLogs, clientData.wellness,
+      ])}
+      engine={nutritionEngineSuggestion}
+    />
+  )
+
   return (
     <ErrorBoundary>
     <div className={`min-h-screen bg-page ${view === 'home' ? homeStyles.home : tabStyles.shell}`}>
@@ -1035,9 +1061,12 @@ export default function StudentDashboard() {
           <CoachMessageBanner msg={clientData.recentCoachMessage} clientCode={c.unique_code} />
         )}
 
-        {/* 今日主線 — 首屏脊椎：一句判定 + 今天一個動作（吸收原「本週任務」判定，收斂多卡為一個聲音）*/}
+        {/* 今日主線 — 首屏脊椎：7 天平均體重主視覺 + 一句判定（TodayHeadline）。
+            ⚠️ 2026-12-02 正式站走查（375×667）：體重輸入框（唯一必做）排在 TodayHeadline 長文案後面，
+            整張必做卡掉到第一屏下面、要往下捲。有開體重的學員：TodayHeadline 改由 QuickActions 的 headlineSlot
+            放在「體重卡 →＋ 記一餐」後面；這裡只留主視覺。沒開體重的學員沒有必做卡，照舊兩個放一起。 */}
         {view === 'home' && isToday && (
-          <div className={homeStyles.hero}>
+          <div className={c.body_composition_enabled ? `${homeStyles.hero} ${homeStyles.heroSolo}` : homeStyles.hero}>
             <HomeMetricStrip
               weight={c.body_composition_enabled ? latestBodyData?.weight : null}
               weightDate={c.body_composition_enabled ? latestByField.weight?.date : null}
@@ -1049,27 +1078,7 @@ export default function StudentDashboard() {
               today={today}
               targetWeight={c.target_weight != null && Number.isFinite(Number(c.target_weight)) ? Number(c.target_weight) : null}
             />
-            <TodayHeadline
-              hideVerdictNumbers={!!c.body_composition_enabled}
-              daysSinceLastWeight={latestByField.weight?.date ? Math.round((Date.parse(today) - Date.parse(latestByField.weight.date)) / 86400000) : null}
-              goalType={c.goal_type ?? null}
-              prepPhase={c.prep_phase || null}
-              competitionDate={c.competition_date || null}
-              isCompetition={isCompetition}
-              targetWeight={c.target_weight ?? null}
-              isTrainingDay={isTrainingDayResolved}
-              carbsTrainingDay={c.carbs_training_day ?? null}
-              carbsRestDay={c.carbs_rest_day ?? null}
-              carbsTarget={c.carbs_target ?? null}
-              weeklyTasks={c.weekly_tasks}
-              hasAttention={!!c.status && c.status !== 'normal'}
-              onOpenLab={() => { setView('lab'); window.scrollTo({ top: 0, behavior: 'smooth' }) }}
-              // 看「近 14 天有沒有任何紀錄」，不看連續 streak（昨天沒記就歸零 → 兩天前量過體重也被說「還沒開始追蹤」）
-              recentlyActive={overallStreak > 0 || hasRecentActivity(today, [
-                clientData.bodyData, clientData.nutritionLogs, clientData.trainingLogs, clientData.wellness,
-              ])}
-              engine={nutritionEngineSuggestion}
-            />
+            {!c.body_composition_enabled && todayHeadlineNode}
           </div>
         )}
 
@@ -1083,7 +1092,9 @@ export default function StudentDashboard() {
         {/* === QuickActions: 一鍵打卡（每天打開最常做的事，擺在判決卡前面，不用滑過 3 張卡才摸得到） ===
             ⚠️ 2026-12-02 走查（390 寬）：順序原本是 必做說明卡 →「＋ 記一餐」→ 體重輸入框，
             說明跟輸入框被記一餐隔開，體重要往下捲才摸得到。現在「必做」說明塞進 QuickActions 的體重卡頂端
-            （同一張卡），「＋ 記一餐」接在體重卡後面、仍在加分區外面。 */}
+            （同一張卡），「＋ 記一餐」接在體重卡後面、仍在加分區外面。
+            ⚠️ 2026-12-02 正式站第二次走查（375×667）：體重卡還在 TodayHeadline 後面、掉到第一屏外 →
+            首頁順序改成 主視覺 → 必做體重卡 →「＋ 記一餐」→ TodayHeadline → 加分區。 */}
         {view === 'home' && isToday && (() => {
           // 必做說明：只給有開體重的學員（沒開體重就沒有「必做」可講）
           const mustDoNode = c.body_composition_enabled ? (() => {
@@ -1172,6 +1183,8 @@ export default function StudentDashboard() {
           <QuickActions
             mustDoSlot={mustDoNode}
             afterWeightSlot={mealEntryNode}
+            // 有開體重：必做體重卡 →「＋ 記一餐」→ 一句判定 → 加分區（2026-12-02：375×667 第一屏碰得到體重輸入框）
+            headlineSlot={c.body_composition_enabled ? todayHeadlineNode : null}
             bonusSlot={nutritionIntakeNode}
             // 沒開體重的學員沒有「必做」可看 → 加分區直接攤開，不然首頁什麼都沒有
             bonusDefaultOpen={!c.body_composition_enabled}

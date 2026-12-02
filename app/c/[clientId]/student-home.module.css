@@ -13,4 +13,6 @@
   .header { margin-bottom: 24px; }
   .header > :nth-child(2) { max-width: 260px; }
   .hero { grid-template-columns: 1fr 1.15fr; align-items: stretch; margin-bottom: 24px; }
+  /* 只剩主視覺（有開體重：TodayHeadline 移到體重卡後面）→ 不切兩欄，免得右邊空一格 */
+  .heroSolo { grid-template-columns: 1fr; }
 }
