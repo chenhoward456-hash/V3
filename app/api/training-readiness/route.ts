@@ -2,16 +2,18 @@
  * 訓練準備度 API
  * GET /api/training-readiness?clientId=xxx
  *
- * 用 getTrainingAdvice() 回傳今日建議訓練強度
+ * 恢復分數：跟 /api/recovery-assessment 同一份輸入（lib/recovery-input.ts）→ generateRecoveryAssessment
+ *   → getTrainingAdviceFromRecovery（強度由 lib/recovery-level.ts 的 recoveryLevel(score) 推）
  * 用 getTrainingModeRecommendation() 回傳訓練模式建議
  * 前端在訓練記錄頁面上方顯示
  */
 
-import { calculateLabStatus } from '@/utils/labStatus'
 import { NextRequest, NextResponse } from 'next/server'
 import { createLogger } from '@/lib/logger'
 import { createServiceSupabase } from '@/lib/supabase'
-import { getTrainingAdvice } from '@/lib/ai-insights'
+import { generateRecoveryAssessment, getTrainingAdviceFromRecovery } from '@/lib/recovery-engine'
+import { buildRecoveryInput, dietDurationWeeksFor, isFatLossPhase, RECOVERY_WINDOW_DAYS } from '@/lib/recovery-input'
+import { recoveryLevelOf } from '@/lib/recovery-level'
 import type { GeneticProfile } from '@/lib/supplement-engine'
 import {
   getTrainingModeRecommendation,
@@ -49,13 +51,13 @@ export async function GET(request: NextRequest) {
     const denied = await denyInactiveClient(client, request)
     if (denied) return denied
 
-    // 查最近 7 天 wellness
+    // 查最近 30 天 wellness（跟 /api/recovery-assessment 同一個窗；buildRecoveryInput 會再依日期裁切）
     const { data: wellness } = await supabaseAdmin
       .from('daily_wellness')
-      .select('date, sleep_quality, energy_level, mood, stress_level, device_recovery_score, hrv, resting_hr, wearable_sleep_score')
+      .select('date, sleep_quality, energy_level, mood, stress_level, training_drive, device_recovery_score, hrv, resting_hr, wearable_sleep_score, respiratory_rate')
       .eq('client_id', client.id)
       .order('date', { ascending: false })
-      .limit(7)
+      .limit(RECOVERY_WINDOW_DAYS + 1)
 
     // 查最近 56 天 training（8 週週期化分析用）
     const { data: training } = await supabaseAdmin
@@ -73,21 +75,6 @@ export async function GET(request: NextRequest) {
       .order('date', { ascending: false })
       .limit(50)
 
-    const wellnessLogs = (wellness || []).map(w => ({
-      date: w.date,
-      sleep_quality: w.sleep_quality,
-      energy_level: w.energy_level,
-      mood: w.mood,
-      stress: w.stress_level,
-    }))
-
-    // 前 7 天給 getTrainingAdvice（維持原有行為）
-    const trainingLogsFor7d = (training || []).slice(0, 7).map(t => ({
-      date: t.date,
-      training_type: t.training_type,
-      rpe: t.rpe,
-    }))
-
     // 全部 56 天給 analyzeTrainingPattern（週期化分析需要 8 週數據）
     const trainingLogs14d = (training || []).map(t => ({
       date: t.date,
@@ -97,31 +84,15 @@ export async function GET(request: NextRequest) {
       duration: t.duration,
     }))
 
-    const wearableData = (wellness || [])
-      .filter(w => w.device_recovery_score != null || w.hrv != null)
-      .map(w => ({
-        date: w.date,
-        device_recovery_score: w.device_recovery_score,
-        hrv: w.hrv,
-        resting_hr: w.resting_hr,
-        wearable_sleep_score: w.wearable_sleep_score,
-      }))
-
-    // 紅線 4／稽核 E11：原本用 DB status 篩「非正常」，DB 寫 normal 但其實超標的會漏 →
-    // 改成拿全部血檢用 calculateLabStatus 重算再篩
-    const g = client.gender === '女性' ? '女性' : client.gender === '男性' ? '男性' : undefined
-    const labDataForTraining = (allLabs || [])
-      .filter(l => l.value != null && Number.isFinite(Number(l.value)))
-      .map(l => ({
-        test_name: l.test_name,
-        value: l.value as number | null,
-        status: calculateLabStatus(String(l.test_name), Number(l.value), g) as 'normal' | 'attention' | 'alert',
-      }))
-      .filter(l => l.status !== 'normal')
-      .slice(0, 20)
-
-    // 原有的訓練建議（強度等級）
-    const advice = getTrainingAdvice(wellnessLogs, trainingLogsFor7d, wearableData.length > 0 ? wearableData : undefined, labDataForTraining.length > 0 ? labDataForTraining : undefined)
+    // 恢復分數：跟健康頁（/api/recovery-assessment）同一份輸入、同一個引擎 → 同一個分數
+    //（以前這裡只吃 7 天感受、沒有減脂週數，跟健康頁差 9 分：71 vs 62）
+    const assessment = generateRecoveryAssessment(buildRecoveryInput({
+      client,
+      wellness: wellness || [],
+      trainingLogs: training || [],
+      labs: allLabs || [],
+    }))
+    const advice = { ...getTrainingAdviceFromRecovery(assessment), recoveryAssessment: assessment }
 
     // ── 判斷是否啟用訓練模式建議 ──
     // 只對備賽模式或有明確目標的客戶顯示（一般客戶信號不足，容易只輸出 moderate）
@@ -189,13 +160,9 @@ export async function GET(request: NextRequest) {
 
     // ── 計算代謝壓力分數（如果在減脂期）──
     let metabolicStress: { score: number; level: string } | null = null
-    if (client.goal_type === 'cut') {
-      let dietDurationWeeks: number | null = null
-      if (client.diet_start_date) {
-        const cutStart = new Date(client.diet_start_date)
-        const now = new Date()
-        dietDurationWeeks = Math.floor((now.getTime() - cutStart.getTime()) / (7 * 24 * 60 * 60 * 1000))
-      }
+    // 減脂階段判斷跟恢復分數同一個（lib/recovery-input.ts）：備賽模式看 prep_phase，其他看 goal_type
+    if (isFatLossPhase(client)) {
+      const dietDurationWeeks = dietDurationWeeksFor(client)
 
       // 查詢低碳天數
       const { data: nutritionLogs } = await supabaseAdmin
@@ -213,12 +180,9 @@ export async function GET(request: NextRequest) {
         }
       }
 
-      const recoveryState: 'optimal' | 'good' | 'struggling' | 'critical' | 'unknown' =
-        advice.recoveryScore >= 75 ? 'optimal' :
-        advice.recoveryScore >= 50 ? 'good' :
-        advice.recoveryScore >= 30 ? 'struggling' : 'critical'
+      const recoveryState: 'optimal' | 'good' | 'struggling' | 'critical' | 'unknown' = recoveryLevelOf(advice.recoveryScore)
 
-      const recentWellness = (wellness || []).map(w => ({
+      const recentWellness = (wellness || []).slice(0, 7).map(w => ({
         energy_level: w.energy_level,
         training_drive: null as number | null,
       }))

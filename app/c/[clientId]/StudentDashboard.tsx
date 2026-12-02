@@ -126,6 +126,7 @@ import { trackEvent } from '@/lib/analytics'
 import ABTest from '@/components/ABTest'
 import { trackConversion, peekVariant } from '@/lib/ab-testing'
 import ErrorBoundary, { SectionErrorBoundary } from '@/components/ErrorBoundary'
+import { computeWeightTrend, reconcileEngineWithWeightTrend } from '@/lib/weight-trend'
 
 // 首屏卡片 props 穩定引用：`|| []` 每次 render 都產生新陣列，會打穿子元件的 React.memo
 const EMPTY_ARRAY: never[] = []
@@ -921,6 +922,11 @@ export default function StudentDashboard() {
 
   // 首頁一句判定（「有在記錄，保持…」長文案）。有開體重 → 排在體重卡＋記一餐後面（QuickActions headlineSlot）；
   // 沒開體重 → 照舊跟主視覺放在同一張 hero 卡。見下方「今日主線」註解。
+  // 體重 7 天平均／趨勢：首頁與進度頁共用 lib/weight-trend.ts。引擎「增長停滯」跟共用趨勢不一致
+  //（或資料不足）時，學員端以共用函式為準——只換顯示文字，不動引擎數字（紅線 3）
+  const weightTrend = computeWeightTrend(clientData.bodyData ?? EMPTY_ARRAY, today)
+  const engineForDisplay = reconcileEngineWithWeightTrend(nutritionEngineSuggestion, weightTrend)
+
   const todayHeadlineNode = (
     <TodayHeadline
       hideVerdictNumbers={!!c.body_composition_enabled}
@@ -941,7 +947,7 @@ export default function StudentDashboard() {
       recentlyActive={overallStreak > 0 || hasRecentActivity(today, [
         clientData.bodyData, clientData.nutritionLogs, clientData.trainingLogs, clientData.wellness,
       ])}
-      engine={nutritionEngineSuggestion}
+      engine={engineForDisplay}
     />
   )
 
@@ -1622,7 +1628,9 @@ export default function StudentDashboard() {
         {/* === 系統校正狀態（一行，讓學員看得到引擎在算、為何按住、何時再動）=== */}
         {view === 'home' && (
         <EngineStatusLine
-          caloriesTarget={c.calories_target}
+          // 當天實際目標（跟計畫→飲食頁「今天目標」同一份 resolveDayTargets），不是 calories_target 基準
+          caloriesTarget={planDayTargets.calories}
+          label={isToday ? '今天目標' : `${selectedDate.slice(5).replace('-', '/')} 目標`}
           autoAdjustEnabled={c.auto_adjust_enabled}
           lastAutoAdjustAt={c.last_auto_adjust_at}
           coachOverride={c.coach_macro_override}
@@ -1910,9 +1918,9 @@ export default function StudentDashboard() {
                 carbsRestDay={c.carbs_rest_day}
                 geneticCorrections={geneCorrections}
                 engineStatus={nutritionEngineSuggestion ? {
-                  status: nutritionEngineSuggestion.status,
-                  statusLabel: nutritionEngineSuggestion.statusLabel || '',
-                  message: nutritionEngineSuggestion.message || '',
+                  status: engineForDisplay?.status ?? nutritionEngineSuggestion.status,
+                  statusLabel: engineForDisplay?.statusLabel || '',
+                  message: engineForDisplay?.message || '',
                 } : null}
               />
             )}
@@ -2228,7 +2236,7 @@ export default function StudentDashboard() {
           clientData={clientData}
           isFree={isFree}
           latestBodyData={latestBodyData}
-          nutritionEngineSuggestion={nutritionEngineSuggestion}
+          nutritionEngineSuggestion={engineForDisplay}
           geneCorrections={geneCorrections}
           todayTraining={todayTraining}
           isCompetition={isCompetition}

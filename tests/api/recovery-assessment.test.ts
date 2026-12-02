@@ -126,7 +126,7 @@ describe('GET /api/recovery-assessment', () => {
 
   it('passes correct RecoveryInput structure to generateRecoveryAssessment', async () => {
     mockSingle.mockResolvedValueOnce({
-      data: { id: 'uuid-456', gender: '女性', diet_start_date: '2024-01-01' },
+      data: { id: 'uuid-456', gender: '女性', diet_start_date: '2024-01-01', goal_type: 'cut', client_mode: 'standard' },
       error: null,
     })
 
@@ -166,8 +166,19 @@ describe('GET /api/recovery-assessment', () => {
     expect(Array.isArray(input.trainingLogs)).toBe(true)
     expect(Array.isArray(input.labResults)).toBe(true)
 
-    // dietDurationWeeks should be calculated from diet_start_date
+    // dietDurationWeeks should be calculated from diet_start_date（減脂期）
     expect(typeof input.dietDurationWeeks).toBe('number')
+  })
+
+  it('休賽／增肌期不計減脂週數（dietDurationWeeks = null）', async () => {
+    mockSingle.mockResolvedValueOnce({
+      data: { id: 'uuid-789', gender: '男性', diet_start_date: '2026-01-01', goal_type: 'bulk', client_mode: 'bodybuilding', prep_phase: 'off_season' },
+      error: null,
+    })
+    const req = buildRequest('http://localhost/api/recovery-assessment?clientId=valid-code')
+    await GET(req)
+    const input = mockGenerateRecoveryAssessment.mock.calls[0][0]
+    expect(input.dietDurationWeeks).toBeNull()
   })
 
   it('handles errors gracefully and returns 500', async () => {

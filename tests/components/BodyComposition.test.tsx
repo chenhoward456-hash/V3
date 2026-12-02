@@ -884,7 +884,7 @@ describe('BodyComposition', () => {
       })
 
       expect(screen.getByText(/體重 7 日移動平均/)).toBeInTheDocument()
-      expect(screen.getByText(/最新均值/)).toBeInTheDocument()
+      expect(screen.getByText(/近 7 天平均/)).toBeInTheDocument()
     })
 
     it('shows vs-last-week comparison when >= 8 data points', () => {
@@ -900,7 +900,7 @@ describe('BodyComposition', () => {
       expect(screen.getByText(/vs 上週均/)).toBeInTheDocument()
     })
 
-    it('hides vs-last-week comparison when < 8 data points', () => {
+    it('shows 資料不足 for vs-last-week when < 8 data points (shared computeWeightTrend)', () => {
       const bodyData = makeBodyDataForMA(5)
 
       renderBodyComposition({
@@ -911,7 +911,7 @@ describe('BodyComposition', () => {
       })
 
       expect(screen.getByText(/體重 7 日移動平均/)).toBeInTheDocument()
-      expect(screen.queryByText(/vs 上週均/)).not.toBeInTheDocument()
+      expect(screen.getByText('資料不足')).toBeInTheDocument()
     })
 
     it('does not render MA chart when competition disabled', () => {

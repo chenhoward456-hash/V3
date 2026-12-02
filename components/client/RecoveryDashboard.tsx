@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef } from 'react'
 import { getCycleState, type PeriodizedPlan } from '@/lib/periodization'
+import { recoveryLevel, type RecoveryLevelInfo } from '@/lib/recovery-level'
 
 /**
  * RecoveryDashboard — 恢復評估儀表板
@@ -72,11 +73,29 @@ interface RecoveryDashboardProps {
 
 // ── 常數映射 ──
 
+// 五大子系統長條的顏色（子系統分數也走 75／50／30；綜合分數的標籤一律用 recoveryLevel()）
 const stateConfig = {
-  optimal: { label: '最佳狀態', color: 'text-emerald-600', bg: 'bg-emerald-500', ring: 'ring-emerald-200' },
-  good: { label: '狀態良好', color: 'text-primary-600', bg: 'bg-primary-500', ring: 'ring-primary-200' },
-  struggling: { label: '需要恢復', color: 'text-amber-700', bg: 'bg-amber-500', ring: 'ring-amber-200' },
-  critical: { label: '嚴重疲勞', color: 'text-rose-600', bg: 'bg-rose-500', ring: 'ring-rose-200' },
+  optimal: { color: 'text-emerald-600', bg: 'bg-emerald-500' },
+  good: { color: 'text-primary-600', bg: 'bg-primary-500' },
+  struggling: { color: 'text-amber-700', bg: 'bg-amber-500' },
+  critical: { color: 'text-rose-600', bg: 'bg-rose-500' },
+}
+
+// 綜合分數的 badge／判決色（文字標籤來自 recoveryLevel()；這裡只放顏色）
+const levelBadge: Record<RecoveryLevelInfo['level'], { color: string; ring: string }> = {
+  optimal: { color: 'text-emerald-600', ring: 'ring-emerald-200' },
+  good: { color: 'text-primary-600', ring: 'ring-primary-200' },
+  struggling: { color: 'text-amber-700', ring: 'ring-amber-200' },
+  critical: { color: 'text-rose-600', ring: 'ring-rose-200' },
+}
+const verdictStyle: Record<RecoveryLevelInfo['level'], { dot: string; box: string; text: string }> = {
+  optimal: { dot: 'bg-emerald-500', box: 'bg-emerald-50 border-emerald-200', text: 'text-emerald-900' },
+  good: { dot: 'bg-amber-500', box: 'bg-amber-50 border-amber-200', text: 'text-amber-900' },
+  struggling: { dot: 'bg-amber-600', box: 'bg-amber-100 border-amber-300', text: 'text-amber-900' },
+  critical: { dot: 'bg-rose-500', box: 'bg-rose-50 border-rose-200', text: 'text-rose-900' },
+}
+const levelStroke: Record<RecoveryLevelInfo['level'], string> = {
+  optimal: '#22c55e', good: '#3D6E9E', struggling: '#f59e0b', critical: '#ef4444',
 }
 
 const systemLabels: Record<string, { name: string }> = {
@@ -182,7 +201,9 @@ export default function RecoveryDashboard({ clientId, recentWellness, trainingPl
 
   if (error || !data) return null
 
-  const config = stateConfig[data.state]
+  // badge／判決句／圓環顏色都由同一個等級函式推（跟計畫頁準備度、TrainingLog 同一把尺）
+  const lvl = recoveryLevel(data.score)
+  const badge = levelBadge[lvl.level]
   const risk = riskLevelConfig[data.overtrainingRisk.riskLevel]
   const ans = ansLabels[data.autonomicBalance.status]
   const traj = trajectoryLabels[data.trajectory]
@@ -193,13 +214,7 @@ export default function RecoveryDashboard({ clientId, recentWellness, trainingPl
     .slice(0, 3)
 
   // ── 一句話判決：恢復端最該回答的「今天該怎麼練」（紅綠燈）+ 具體訓練處方 ──
-  const verdict = data.score >= 75
-    ? { dot: 'bg-emerald-500', box: 'bg-emerald-50 border-emerald-200', text: 'text-emerald-900', headline: '恢復好 → 照表全力練', trainRx: '可挑戰 PR、加重量；今天身體準備好了' }
-    : data.score >= 50
-    ? { dot: 'bg-amber-500', box: 'bg-amber-50 border-amber-200', text: 'text-amber-900', headline: '恢復普通 → 照練但別逞強', trainRx: '主項照常、先別追 PR；輔助組數收一點' }
-    : data.score >= 30
-    ? { dot: 'bg-amber-600', box: 'bg-amber-100 border-amber-300', text: 'text-amber-900', headline: '恢復偏低 → 今天降量', trainRx: '主項降到 7-8 成重量、每項少 1-2 組' }
-    : { dot: 'bg-rose-500', box: 'bg-rose-50 border-rose-200', text: 'text-rose-900', headline: '恢復差 → 今天別硬上', trainRx: '改輕鬆有氧／活動度，或直接休一天' }
+  const verdict = { ...verdictStyle[lvl.level], headline: lvl.headline, trainRx: lvl.trainRx }
   // 驅動原因：列出所有「在扣分」的系統(<65)的主因，最多兩條 → 讓綜合分數一眼說得通，
   // 不只給一條最低的(會漏掉同樣在拉低分數的另一個系統，分數看起來莫名)。恢復好(綠)就不囉嗦。
   const driverLine = data.score < 75
@@ -233,8 +248,8 @@ export default function RecoveryDashboard({ clientId, recentWellness, trainingPl
       <div className="p-4 pb-3">
         <div className="flex items-center justify-between mb-3">
           <p className="text-base font-semibold text-gray-900">今天的恢復</p>
-          <span className={`text-xs whitespace-nowrap shrink-0 font-bold px-2 py-0.5 rounded-full ${config.color} ${config.ring} ring-1`}>
-            {config.label}
+          <span className={`text-xs whitespace-nowrap shrink-0 font-bold px-2 py-0.5 rounded-full ${badge.color} ${badge.ring} ring-1`}>
+            {lvl.label}
           </span>
         </div>
 
@@ -276,7 +291,7 @@ export default function RecoveryDashboard({ clientId, recentWellness, trainingPl
               <circle cx="40" cy="40" r="34" fill="none" stroke="#f3f4f6" strokeWidth="6" />
               <circle
                 cx="40" cy="40" r="34" fill="none"
-                stroke={data.score >= 75 ? '#22c55e' : data.score >= 50 ? '#3D6E9E' : data.score >= 30 ? '#f59e0b' : '#ef4444'}
+                stroke={levelStroke[lvl.level]}
                 strokeWidth="6"
                 strokeLinecap="round"
                 strokeDasharray={`${(data.score / 100) * 213.6} 213.6`}

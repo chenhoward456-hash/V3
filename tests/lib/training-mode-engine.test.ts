@@ -688,3 +688,25 @@ describe('getTrainingModeRecommendation', () => {
     expect(result.reasons.some(r => r.description.includes('血紅素'))).toBe(true)
   })
 })
+
+// ── 2026-12 走查：恢復等級是模式上限（跟健康頁 badge 同一個 recoveryLevel）──
+describe('getTrainingModeRecommendation — recovery level cap', () => {
+  const adv = (score: number) => ({ recommendedIntensity: 'moderate' as const, recoveryScore: score, reasons: [], suggestion: '' })
+
+  it('分數 71（狀態一般）＋增肌＋休賽：不給 high_volume，不出現「今天恢復得很好」', () => {
+    const r = getTrainingModeRecommendation(makeBaseInput({ baseAdvice: adv(71), goalType: 'bulk', prepPhase: 'off_season' }))
+    expect(['high_volume', 'high_intensity']).not.toContain(r.recommendedMode)
+    expect(r.clientMessage).not.toContain('恢復得很好')
+    expect(r.reasons.find(x => x.signal === '恢復分數')?.description).toContain('狀態一般')
+  })
+
+  it('分數 85（狀態良好）＋增肌：可以 high_volume', () => {
+    const r = getTrainingModeRecommendation(makeBaseInput({ baseAdvice: adv(85), goalType: 'bulk', prepPhase: 'off_season' }))
+    expect(r.recommendedMode).toBe('high_volume')
+  })
+
+  it('分數 40（恢復偏差）：連 moderate 都不給', () => {
+    const r = getTrainingModeRecommendation(makeBaseInput({ baseAdvice: adv(40), goalType: 'bulk', prepPhase: 'off_season' }))
+    expect(['high_volume', 'high_intensity', 'moderate']).not.toContain(r.recommendedMode)
+  })
+})

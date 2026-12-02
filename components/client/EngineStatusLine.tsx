@@ -9,6 +9,8 @@ interface EngineStatusLineProps {
   coachOverride: { reason?: string | null } | null
   competitionDate: string | null
   targetDate: string | null
+  /** 數字前的標籤（例：「今天目標」）。caloriesTarget 應傳當天實際目標（resolveDayTargets），不是 clients.calories_target 基準 */
+  label?: string
 }
 
 // 與 lib/trajectory-adjust 的 cooldownDaysFor 同邏輯：離目標日越近、冷卻越短
@@ -25,7 +27,7 @@ function cooldownDays(targetDate: string | null): number {
  * 解決「macros 一直不變，搞不清楚系統有沒有在算」的信任問題。刻意做成細線、不佔版面。
  */
 function EngineStatusLineInner({
-  caloriesTarget, autoAdjustEnabled, lastAutoAdjustAt, coachOverride, competitionDate, targetDate,
+  caloriesTarget, autoAdjustEnabled, lastAutoAdjustAt, coachOverride, competitionDate, targetDate, label = '今天目標',
 }: EngineStatusLineProps) {
   if (caloriesTarget == null) return null
   const cal = <b className="text-gray-700">{caloriesTarget} kcal</b>
@@ -40,7 +42,7 @@ function EngineStatusLineInner({
   if (coachOverride) {
     return (
       <p className="flex items-center gap-1.5 text-[11px] text-gray-500 px-1 mb-2 leading-snug">
-        <span>教練手動設定 {cal}，系統不自動更動</span>
+        <span>{label} {cal} · 教練手動設定，系統不自動更動</span>
       </p>
     )
   }
@@ -58,8 +60,8 @@ function EngineStatusLineInner({
 
   return (
     <p className="flex items-center gap-1.5 text-[11px] text-gray-500 px-1 mb-2 leading-snug">
-      {/* 「目前 3000」跟營養卡休息日 2865 對不上會讓人困惑：這是每日基準，碳循環日另算 */}
-      <span>系統自動校正中 · 每日基準 {cal}（訓練日／休息日碳水另算） · {detail}</span>
+      {/* 2026-12 走查：首頁只顯示當天實際目標（跟飲食頁「今天目標」同一個數），不再露出基準 */}
+      <span>系統自動校正中 · {label} {cal} · {detail}</span>
     </p>
   )
 }

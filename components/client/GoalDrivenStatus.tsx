@@ -2,6 +2,8 @@
 
 import { useState, useEffect, useRef } from 'react'
 import { degradeToSafe } from '@/lib/compliance-scrub'
+import { goalWeightGap } from '@/lib/goal-weight-gap'
+import { WEIGHT_TREND_DISPLAY_STATUS } from '@/lib/weight-trend'
 
 interface GoalDrivenStatusProps {
   clientId: string
@@ -174,18 +176,20 @@ export default function GoalDrivenStatus({ clientId, code, isTrainingDay, onMuta
           <div className={`rounded-xl px-4 py-3 text-sm font-medium ${
             data.status === 'on_track' ? 'bg-emerald-50 text-emerald-600 border border-emerald-200'
             : data.status === 'plateau' ? 'bg-amber-50 text-amber-700 border border-amber-200'
+            // 引擎「停滯」跟共用體重趨勢不一致 → 頁層改成共用趨勢的說法（lib/weight-trend.ts），中性色
+            : data.status === WEIGHT_TREND_DISPLAY_STATUS ? 'bg-slate-50 text-slate-700 border border-slate-200'
             : 'bg-rose-50 text-rose-600 border border-rose-200'
           }`}>
             <span className={`inline-block w-2 h-2 rounded-full mr-1.5 ${
-              data.status === 'on_track' ? 'bg-emerald-500' : data.status === 'plateau' ? 'bg-amber-500' : 'bg-rose-500'
+              data.status === 'on_track' ? 'bg-emerald-500' : data.status === 'plateau' ? 'bg-amber-500' : data.status === WEIGHT_TREND_DISPLAY_STATUS ? 'bg-slate-400' : 'bg-rose-500'
             }`} />
             {data.statusLabel} — {data.message}
           </div>
           {dl && (
             <div className="grid grid-cols-3 gap-2 mt-3">
               <div className="bg-slate-50 rounded-xl p-3 text-center">
-                <p className="text-xs text-gray-400">還需減</p>
-                <p className="text-lg font-bold text-gray-900 tabular-nums">{dl.weightToLose}</p>
+                <p className="text-xs text-gray-400">{goalWeightGap(dl.weightToLose)?.label ?? '距目標'}</p>
+                <p className="text-lg font-bold text-gray-900 tabular-nums">{goalWeightGap(dl.weightToLose)?.valueText ?? '--'}</p>
                 <p className="text-xs text-gray-400">kg</p>
               </div>
               <div className="bg-slate-50 rounded-xl p-3 text-center">
@@ -261,8 +265,8 @@ export default function GoalDrivenStatus({ clientId, code, isTrainingDay, onMuta
       {/* 核心數據 */}
       <div className="grid grid-cols-3 gap-2 mb-3">
         <div className="bg-slate-50 rounded-xl p-3 text-center">
-          <p className="text-xs text-gray-400">{dl.prePeakEntryWeight ? '飲食需減' : '還需減'}</p>
-          <p className="text-xl font-bold text-gray-900 tabular-nums">{dl.dietWeightToLose ?? dl.weightToLose}</p>
+          <p className="text-xs text-gray-400">{goalWeightGap(dl.dietWeightToLose ?? dl.weightToLose, dl.prePeakEntryWeight ? '飲食需' : '還需')?.label ?? '距目標'}</p>
+          <p className="text-xl font-bold text-gray-900 tabular-nums">{goalWeightGap(dl.dietWeightToLose ?? dl.weightToLose)?.valueText ?? '--'}</p>
           <p className="text-xs text-gray-400">kg</p>
         </div>
         <div className="bg-slate-50 rounded-xl p-3 text-center">

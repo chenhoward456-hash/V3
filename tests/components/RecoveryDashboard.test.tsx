@@ -130,8 +130,8 @@ describe('RecoveryDashboard', () => {
     render(<RecoveryDashboard clientId="client-1" />)
 
     await waitFor(() => {
-      // state: 'good' maps to label "..."
-      expect(screen.getByText(/狀態良好/)).toBeInTheDocument()
+      // 綜合分數 72 → recoveryLevel() 等級 good → 標籤「狀態一般」（與計畫頁同一把尺，不再看 data.state）
+      expect(screen.getByText(/狀態一般/)).toBeInTheDocument()
     })
   })
 

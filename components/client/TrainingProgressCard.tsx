@@ -2,13 +2,16 @@
 
 import { useMemo } from 'react'
 import { computeTrainingProgress, type TrainingSetRow } from '@/lib/training-progress'
+import { thisWeekRange, weekLabelOf, shortMD, taipeiToday } from '@/lib/week-range'
 
 /**
  * 訓練進步卡（學員端）：推估 1RM 進步 / PR / 停滯 / 本週各肌群組數。
  * 看得到自己的進步 = 回來的理由。資料來自 trainingSets（近 120 天）。
  */
 export default function TrainingProgressCard({ sets }: { sets: TrainingSetRow[] }) {
-  const p = useMemo(() => computeTrainingProgress(sets || []), [sets])
+  // 「本週」＝台北週一～今天（跟 TrainingLog「本週訓練 N 天」同範圍）；以前是「最後一筆資料往前 7 天」
+  const week = useMemo(() => thisWeekRange(taipeiToday()), [])
+  const p = useMemo(() => computeTrainingProgress(sets || [], { muscleGroupRange: week }), [sets, week])
 
   const tracked = p.exercises.filter(e => e.bestE1RM != null).slice(0, 6)
   if (tracked.length === 0 && p.muscleGroupSets.length === 0) return null
@@ -56,18 +59,25 @@ export default function TrainingProgressCard({ sets }: { sets: TrainingSetRow[] 
 
       {p.weeklyVolume.length >= 2 && (() => {
         const maxVol = Math.max(...p.weeklyVolume.map(w => w.volume))
+        const first = p.weeklyVolume[0].week
+        const last = p.weeklyVolume[p.weeklyVolume.length - 1].week
+        // 日期範圍標清楚：第一週週一～最後一週週日；最後一週不是本週 → 明講是舊資料
+        const rangeLabel = `${shortMD(first)}–${weekLabelOf(last).split('–')[1]}`
+        const stale = last < week.start
         return (
           <div className="mt-3 pt-3 border-t border-gray-100">
-            <p className="text-xs text-gray-500 mb-2">每週訓練量（總重量×次數，kg）</p>
-            <div className="flex items-end gap-1.5 h-20">
+            <p className="text-xs text-gray-500">每週訓練量 <span className="text-gray-400">（{rangeLabel}，總重量×次數，kg）</span></p>
+            {stale && <p className="text-xs text-gray-400 mt-0.5">最近一週有逐組紀錄的是 {weekLabelOf(last)}</p>}
+            {/* 柱頂數字要有自己的空間，不壓到標題：容器 pt-5 + 高度加大 */}
+            <div className="flex items-end gap-1.5 h-28 pt-5 mt-1">
               {p.weeklyVolume.map(w => (
                 <div key={w.week} className="flex-1 flex flex-col items-center justify-end gap-1" title={`${w.week}：${w.volume.toLocaleString()} kg`}>
                   <span className="text-xs text-gray-400">{(w.volume / 1000).toFixed(1)}k</span>
                   <div
                     className="w-full bg-primary-400 rounded-t"
-                    style={{ height: `${maxVol > 0 ? Math.max(4, (w.volume / maxVol) * 56) : 4}px` }}
+                    style={{ height: `${maxVol > 0 ? Math.max(4, (w.volume / maxVol) * 48) : 4}px` }}
                   />
-                  <span className="text-xs text-gray-400">{w.week.slice(5)}</span>
+                  <span className="text-xs text-gray-400">{shortMD(w.week)}</span>
                 </div>
               ))}
             </div>
@@ -75,9 +85,15 @@ export default function TrainingProgressCard({ sets }: { sets: TrainingSetRow[] 
         )
       })()}
 
+      {p.muscleGroupSets.length === 0 && (
+        <div className="mt-3 pt-3 border-t border-gray-100">
+          <p className="text-xs text-gray-500">本週各肌群訓練組數 <span className="text-gray-400">（本週 {week.label}）</span>：本週還沒有逐組紀錄</p>
+        </div>
+      )}
+
       {p.muscleGroupSets.length > 0 && (
         <div className="mt-3 pt-3 border-t border-gray-100">
-          <p className="text-xs text-gray-500 mb-1.5">本週各肌群訓練組數</p>
+          <p className="text-xs text-gray-500 mb-1.5">本週各肌群訓練組數 <span className="text-gray-400">（本週 {week.label}）</span></p>
           <div className="flex flex-wrap gap-1.5">
             {p.muscleGroupSets.map(m => (
               <span key={m.group} className="text-xs bg-gray-50 border border-gray-200 rounded-full px-2.5 py-0.5 text-gray-700">
