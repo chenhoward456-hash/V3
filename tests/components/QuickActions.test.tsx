@@ -107,6 +107,31 @@ describe('QuickActions', () => {
     expect(screen.getByTestId('quick-weight-row').className).toMatch(/\bpr-14\b/)
   })
 
+  it('2026-12-02 正式站（375×667）：順序＝必做體重卡 →「＋ 記一餐」→ 一句判定（headlineSlot）→ 加分區', () => {
+    render(
+      <QuickActions
+        enabledSections={sections}
+        onNavigate={vi.fn()}
+        showQuickWeight
+        onQuickWeight={vi.fn().mockResolvedValue(true)}
+        mustDoSlot={<p>今天只有一件必做 · 量早晨體重</p>}
+        afterWeightSlot={<div data-testid="meal-entry">＋ 記一餐</div>}
+        headlineSlot={<section data-testid="headline">有在記錄，保持</section>}
+      />
+    )
+    const card = screen.getByTestId('quick-weight-card')
+    const meal = screen.getByTestId('meal-entry')
+    const headline = screen.getByTestId('headline')
+    const bonus = screen.getByText('加分（可選）')
+    const follows = (a: Element, b: Element) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
+    expect(follows(card, meal)).toBe(true)
+    expect(follows(meal, headline)).toBe(true)
+    expect(follows(headline, bonus)).toBe(true)
+    // 判定卡不在體重卡裡，也沒被收進加分區
+    expect(card).not.toContainElement(headline)
+    expect(headline).toBeVisible()
+  })
+
   it('opens the bonus area by default when bonusDefaultOpen is set', () => {
     render(<QuickActions enabledSections={sections} onNavigate={vi.fn()} bonusDefaultOpen />)
     expect(screen.getByText('Weight')).toBeInTheDocument()

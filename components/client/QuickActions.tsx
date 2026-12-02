@@ -51,6 +51,8 @@ interface QuickActionsProps {
   mustDoSlot?: ReactNode
   /** 接在體重卡後面、加分區外面的內容（例：首頁「＋ 記一餐」） */
   afterWeightSlot?: ReactNode
+  /** 接在 afterWeightSlot 後面、加分區前面（例：首頁 TodayHeadline 長文案——排在體重卡後面，375 第一屏才碰得到輸入框） */
+  headlineSlot?: ReactNode
   /** 額外放進「加分（可選）」區的內容（例：今日營養攝取卡） */
   bonusSlot?: ReactNode
   /** 加分區預設展開（預設 false = 收起來） */
@@ -302,8 +304,8 @@ function QuickTrainingInline({
   )
 }
 
-export default function QuickActions({ enabledSections, onNavigate, topSummary, showQuickWeight, onQuickWeight, todayWeight, showQuickNutrition, onQuickNutrition, showQuickSupplements, onQuickSupplements, showQuickWellness, onQuickWellness, todayEnergyLevel, showQuickTraining, onQuickTraining, todayMainLift, lastMainLiftWeight, onQuickCompoundWeight, todayTrainingType, todayLoggedSets, bonusSlot, bonusDefaultOpen, mustDoSlot, afterWeightSlot }: QuickActionsProps) {
-  if (enabledSections.length === 0 && !bonusSlot && !mustDoSlot && !afterWeightSlot) return null
+export default function QuickActions({ enabledSections, onNavigate, topSummary, showQuickWeight, onQuickWeight, todayWeight, showQuickNutrition, onQuickNutrition, showQuickSupplements, onQuickSupplements, showQuickWellness, onQuickWellness, todayEnergyLevel, showQuickTraining, onQuickTraining, todayMainLift, lastMainLiftWeight, onQuickCompoundWeight, todayTrainingType, todayLoggedSets, bonusSlot, bonusDefaultOpen, mustDoSlot, afterWeightSlot, headlineSlot }: QuickActionsProps) {
+  if (enabledSections.length === 0 && !bonusSlot && !mustDoSlot && !afterWeightSlot && !headlineSlot) return null
 
   const hasWeight = !!(showQuickWeight && onQuickWeight)
   const hasSummaryLine = !!topSummary && (topSummary.todayCarbs != null || (topSummary.streak != null && topSummary.streak >= 3))
@@ -341,6 +343,8 @@ export default function QuickActions({ enabledSections, onNavigate, topSummary, 
 
       {/* 加分區外面、體重卡後面（例：「＋ 記一餐」——要好找，但不能擋在必做跟輸入框中間） */}
       {afterWeightSlot}
+
+      {headlineSlot}
 
       <BonusCollapse defaultOpen={bonusDefaultOpen}>
         {enabledSections.length > 0 && (

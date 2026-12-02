@@ -73,3 +73,67 @@ describe('TodayWorkout 軟排程（教練註明週三或週四）', () => {
     expect(screen.getByTestId('today-exercise-list').className).toContain('pr-14')
   })
 })
+
+// 2026-12-02 正式站（/c/nfV43jIV）：週二推日括號寫「舉重日前一天刻意不練背」→ 被當成第二個舉重日，
+// 主卡變「D3 舉重日·週四」；主卡 28 組、記組畫面 0 / 27 組（90/90 呼吸是計時，不算組）。
+describe('TodayWorkout 正式站課表（週三軟排程 D3）', () => {
+  const D3_EXERCISES = [
+    { name: '90/90 呼吸', sets: '1', reps: '5分鐘' },
+    { name: '空槓抓舉第一拉', sets: '3', reps: '3', rpe: '4' },
+    { name: '抓舉', sets: '5', reps: '2' },
+    { name: '挺舉', sets: '5', reps: '1' },
+    { name: '前蹲舉', sets: '4', reps: '3' },
+    { name: '抓舉拉', sets: '3', reps: '3' },
+    { name: '保加利亞分腿蹲', sets: '3', reps: '8' },
+    { name: '核心', sets: '4', reps: '10' },
+  ]
+  const prodPlan: any = {
+    name: '舉重週期',
+    days: [
+      { dayOfWeek: 1, label: 'D1 拉A 背厚度', exercises: [{ name: '槓鈴划船', sets: '4', reps: '8' }] },
+      { dayOfWeek: 2, label: 'D2 推A 上胸 + 寬肩 + 三頭（週二·舉重日前一天刻意不練背）', exercises: [{ name: '上斜臥推', sets: '4', reps: '8' }] },
+      { dayOfWeek: 4, label: D3, exercises: D3_EXERCISES },
+      { dayOfWeek: 5, label: 'D4 拉B 背寬度', exercises: [{ name: '加重引體', sets: '4', reps: '6' }] },
+    ],
+  }
+  const renderProd = (date: string) => {
+    vi.setSystemTime(new Date(date + 'T10:00:00+08:00'))
+    return render(<TodayWorkout trainingPlan={prodPlan} clientId="c1" date={date} onStartSession={vi.fn()} />)
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    window.localStorage.clear()
+    globalThis.fetch = vi.fn(async () => ({ ok: true, json: async () => ({}) })) as any
+  })
+  afterEach(() => { vi.useRealTimers() })
+
+  it('週三主卡標題是「D3 舉重日」，不帶「週四」；副標照舊', () => {
+    renderProd('2026-12-02')
+    const h2 = screen.getByRole('heading', { level: 2 })
+    expect(h2).toHaveTextContent(/^D3 舉重日$/)
+    expect(h2).not.toHaveTextContent('週四')
+    expect(screen.getByText('教練註明今天或週四都可以練。')).toBeInTheDocument()
+  })
+
+  it('chip：D3 第一行「D3 舉重日 · 今天」、不是「D3 舉重日·週四」；推日不補「·週二」；兩個拉日仍補星期', () => {
+    renderProd('2026-12-02')
+    const d3 = screen.getByRole('button', { name: /D3 舉重日/ })
+    expect(d3.firstElementChild).toHaveTextContent(/^D3 舉重日 · 今天$/)
+    expect(d3).not.toHaveTextContent('D3 舉重日·週四')
+    const push = screen.getByRole('button', { name: /^推/ })
+    expect(push.firstElementChild).toHaveTextContent(/^推$/)
+    expect(screen.queryByText(/推·週二/)).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '拉·週一' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '拉·週五' })).toBeInTheDocument()
+  })
+
+  it('主卡組數 27（計時的 90/90 呼吸不算組），跟記組畫面「0 / 27 組」一致；動作仍是 8 個', () => {
+    renderProd('2026-12-02')
+    const stat = (label: string) => screen.getByText(label, { selector: 'span' }).previousElementSibling
+    expect(stat('動作')).toHaveTextContent(/^8$/)
+    expect(stat('組')).toHaveTextContent(/^27$/)
+    // 預估時間仍把那 5 分鐘呼吸算進去（28 列 × 3.2 ≈ 90）
+    expect(stat('分鐘')).toHaveTextContent(/^~90$/)
+  })
+})
