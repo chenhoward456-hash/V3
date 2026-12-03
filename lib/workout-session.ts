@@ -3,7 +3,7 @@
  * 不碰網路、不碰 DB；localStorage 存取都包 try/catch（隱私模式／SSR 不炸）。
  */
 
-import { WARMUP_SET_NOTE, TIMED_SET_NOTE, isWorkingSet } from './training-set-kind'
+import { WARMUP_SET_NOTE, TIMED_SET_NOTE, DROP_SET_NOTE, isWorkingSet } from './training-set-kind'
 
 /** 取字串裡第一個整數（"4"→4、"10-12"→10、"力竭前 2 下"→2）；沒有回 null */
 export function firstInt(s: string | number | null | undefined): number | null {
@@ -91,8 +91,22 @@ export const WARMUP_EXERCISE_NAME = /暖身|熱身|warm[\s-]?up|活動度|mobili
 // 記組畫面 ②：一組一列
 // ─────────────────────────────────────────────
 
-/** 組的種類：正式組／熱身組（組號顯示「熱」）／計時動作（沒有 kg，只有完成勾） */
-export type SetKind = 'work' | 'warmup' | 'timed'
+/** 組的種類：正式組／熱身組（組號顯示「熱」）／計時動作（沒有 kg，只有完成勾）／遞減組（組號顯示「遞」） */
+export type SetKind = 'work' | 'warmup' | 'timed' | 'drop'
+
+/**
+ * 加做動作（選配、每天都做的腹肌）：不算主卡「動作數／組數」、不算記組畫面「x / N 組」與進度，
+ * 但勾了照樣存成正式組（算訓練量、歷史、肌群統計）。
+ * 規則：課表有 optional:true，或備註含「選配／加做／可略過／每天都做」，或名稱含「選配／加做」。
+ * ⚠️ 唯一判斷點；主卡（planSetTotals）跟記組畫面（sessionStats）都靠 row.addon。
+ */
+export const ADDON_NOTE_RX = /選配|加做|可略過|每天都做/
+export function isAddonExercise(ex: { name?: string | null; note?: string | null; optional?: boolean | null } | null | undefined): boolean {
+  if (!ex) return false
+  if (ex.optional === true) return true
+  if (ADDON_NOTE_RX.test(String(ex.note ?? ''))) return true
+  return /選配|加做/.test(String(ex.name ?? ''))
+}
 
 /** 舊草稿沒有 kind → 當正式組 */
 export const setKindOf = (r: { kind?: SetKind | null }): SetKind => r.kind ?? 'work'
@@ -120,10 +134,14 @@ export interface SessionSetRow {
   skipped?: boolean
   /** DB 原本的 note（熱身／計時以外的其他備註，重存時原樣帶回去） */
   note?: string | null
+  /** 加做動作的組（見 isAddonExercise）：不算 x / N 組與進度，但算訓練量 */
+  addon?: boolean
 }
 
-/** 算進訓練量／組數／PR 的組：正式組、沒略過 */
+/** 算進訓練量／PR 的組：正式組、沒略過（含加做） */
 const isCountable = (r: SessionSetRow) => !r.skipped && setKindOf(r) === 'work'
+/** 算進「x / N 組」的組：正式組、沒略過、不是加做 */
+const isPlanned = (r: SessionSetRow) => isCountable(r) && !r.addon
 
 /** 每個動作的處方與教練備註（畫卡片標題用，不送 API） */
 export interface SessionExerciseMeta {
@@ -136,6 +154,8 @@ export interface SessionExerciseMeta {
   replacedFrom?: string | null
   /** 換動作：原動作的教練備註（換了之後照樣顯示「原動作（面拉）教練備註：…」） */
   replacedNote?: string | null
+  /** 加做動作（見 isAddonExercise） */
+  addon?: boolean
 }
 
 /** 換動作後新動作的 meta：處方沿用原本那格；教練備註保留成「原動作備註」（連換兩次也追回最初那個） */
@@ -147,6 +167,7 @@ export function metaForReplacement(src: SessionExerciseMeta, from: string): Sess
     timed: src.timed ?? null,
     replacedFrom: src.replacedFrom ?? from,
     replacedNote: src.replacedFrom ? (src.replacedNote ?? null) : (src.note ?? null),
+    addon: src.addon ?? false,
   }
 }
 
@@ -237,7 +258,7 @@ export function rowsFromSaved(saved: DbSet[], lastSameTypeSets: DbSet[], lastByE
       .sort((a, b) => (a.set_number ?? 0) - (b.set_number ?? 0))
       .map((s): SessionSetRow => {
         const note = s.note?.trim() || null
-        const kind: SetKind = note === WARMUP_SET_NOTE ? 'warmup' : note === TIMED_SET_NOTE ? 'timed' : 'work'
+        const kind: SetKind = note === WARMUP_SET_NOTE ? 'warmup' : note === TIMED_SET_NOTE ? 'timed' : note === DROP_SET_NOTE ? 'drop' : 'work'
         // 「上次」只對正式組（熱身／計時不跟上次比）
         const prev = kind === 'work' ? prevForSet(name, workIdx++, lastSameTypeSets, lastByExercise) : { weight: null, reps: null }
         return {
@@ -265,7 +286,7 @@ export function rowsFromSaved(saved: DbSet[], lastSameTypeSets: DbSet[], lastByE
  * 處方是時間（「5分鐘」「呼氣縮15-20秒」）→ 計時動作：沒有 kg，次數欄存處方第一個數字，不帶上次。
  */
 export function rowsFromPlan(
-  exercises: { name: string; sets?: string; reps?: string }[],
+  exercises: { name: string; sets?: string; reps?: string; note?: string; optional?: boolean }[],
   mainLift: string | null,
   lastSameTypeSets: DbSet[],
   lastByExercise: LastByExercise
@@ -280,6 +301,7 @@ export function rowsFromPlan(
       const setsIsTime = timed != null && timedPrescription(ex.sets, null) != null
       const count = Math.min(20, Math.max(1, (setsIsTime ? null : firstInt(ex.sets)) ?? (timed ? 1 : prevCount) ?? 3))
       const planReps = firstInt(ex.reps) ?? (setsIsTime ? firstInt(ex.sets) : null)
+      const addon = isAddonExercise(ex)
       if (timed) {
         return Array.from({ length: count }, (): SessionSetRow => ({
           id: newId(),
@@ -294,6 +316,7 @@ export function rowsFromPlan(
           prevWeight: null,
           prevReps: null,
           kind: 'timed',
+          addon,
         }))
       }
       return Array.from({ length: count }, (_, i): SessionSetRow => {
@@ -311,6 +334,7 @@ export function rowsFromPlan(
           prevWeight: prev.weight,
           prevReps: prev.reps,
           kind: 'work',
+          addon,
         }
       })
     })
@@ -323,10 +347,22 @@ export function rowsFromPlan(
  * ⚠️ 別在元件裡再用 firstInt(ex.sets) 自己加總，會跟記組畫面「0 / N 組」對不上（2026-12-02 走查 28 vs 27）。
  */
 export function planSetTotals(
-  exercises: { name: string; sets?: string; reps?: string }[]
-): { workSets: number; allSets: number } {
+  exercises: { name: string; sets?: string; reps?: string; note?: string; optional?: boolean }[]
+): { workSets: number; allSets: number; mainExercises: number; addonExercises: number; addonSets: number } {
   const rows = rowsFromPlan(exercises, null, [], {})
-  return { workSets: sessionStats(rows).total, allSets: rows.length }
+  const st = sessionStats(rows)
+  // 動作數：排除計時暖身與加做（跟組數同一把尺；2026-12-02 走查「8 動作／21 組」兩種口徑）
+  const names = exerciseOrder(rows)
+  const kindOfEx = (n: string) => rows.filter(r => r.exercise_name === n)
+  const mainExercises = names.filter(n => kindOfEx(n).some(r => setKindOf(r) === 'work' && !r.addon)).length
+  const addonExercises = names.filter(n => kindOfEx(n).some(r => setKindOf(r) === 'work' && r.addon)).length
+  return { workSets: st.total, allSets: rows.length, mainExercises, addonExercises, addonSets: st.addonTotal }
+}
+
+/** 依課表把列標成加做（DB 讀回來的列不知道是不是加做） */
+export function markAddonRows(rows: SessionSetRow[], addonNames: ReadonlySet<string>): SessionSetRow[] {
+  if (addonNames.size === 0) return rows
+  return rows.map(r => (addonNames.has(r.exercise_name) && !r.addon ? { ...r, addon: true } : r))
 }
 
 /** 沒課表：用上次同類型那天的逐組當骨架（熱身／計時照原樣） */
@@ -386,6 +422,48 @@ export function addSetToExercise(rows: SessionSetRow[], exercise: string): Sessi
   return [...rows.slice(0, lastIdx + 1), copy, ...rows.slice(lastIdx + 1)]
 }
 
+/** 遞減組（drop set）：接在這個動作最後一列後面；不算組數、不算訓練量（note='遞減'） */
+export function addDropSet(rows: SessionSetRow[], exercise: string): SessionSetRow[] {
+  let lastIdx = -1
+  rows.forEach((r, i) => { if (r.exercise_name === exercise) lastIdx = i })
+  if (lastIdx < 0) return rows
+  const src = rows[lastIdx]
+  if (setKindOf(src) === 'timed') return rows
+  const drop: SessionSetRow = {
+    id: newId(), exercise_name: exercise, muscle_group: src.muscle_group, weight: null, reps: null, rpe: null,
+    is_main_lift: src.is_main_lift, done: false, touched: false, prevWeight: null, prevReps: null, kind: 'drop',
+    addon: src.addon,
+  }
+  return [...rows.slice(0, lastIdx + 1), drop, ...rows.slice(lastIdx + 1)]
+}
+
+/**
+ * B-a 換順序：把這個動作「所有列」整塊跟上一個／下一個動作對調。
+ * 組的 id、勾選、數字全部原樣跟著動作走（不丟組、不錯位）。到頂／到底不動。
+ */
+export function moveExercise(rows: SessionSetRow[], exercise: string, dir: -1 | 1): SessionSetRow[] {
+  const order = exerciseOrder(rows)
+  const i = order.indexOf(exercise)
+  const j = i + dir
+  if (i < 0 || j < 0 || j >= order.length) return rows
+  const next = [...order]
+  ;[next[i], next[j]] = [next[j], next[i]]
+  return applyExerciseOrder(rows, next)
+}
+
+/** 依動作名單重排（名單沒列到的動作照原順序接在後面）；同一動作內各列順序不變 */
+export function applyExerciseOrder(rows: SessionSetRow[], order: readonly string[]): SessionSetRow[] {
+  const cur = exerciseOrder(rows)
+  const final: string[] = []
+  for (const n of [...order, ...cur]) if (cur.includes(n) && !final.includes(n)) final.push(n)
+  return final.flatMap(n => rows.filter(r => r.exercise_name === n))
+}
+
+/** 刪掉整個動作（所有列）。元件那邊配「復原」 */
+export function removeExercise(rows: SessionSetRow[], exercise: string): SessionSetRow[] {
+  return rows.filter(r => r.exercise_name !== exercise)
+}
+
 /** 刪掉這個動作最後一組 */
 export function removeLastSet(rows: SessionSetRow[], exercise: string): SessionSetRow[] {
   let lastIdx = -1
@@ -406,14 +484,30 @@ export function fillFromPreviousSet(rows: SessionSetRow[], exercise: string): Se
   return rows.map(r => (r.id === targetId ? { ...r, weight: from.weight, reps: from.reps, rpe: from.rpe, touched: true } : r))
 }
 
-/** 加一個新動作（3 組空白） */
-export function addExercise(rows: SessionSetRow[], name: string, sets = 3): SessionSetRow[] {
+/**
+ * 加一個新動作（B-e／B-g）：組數＝上次做這個動作的組數（沒有就 3）；kg／次數預填上次同位置（ghost、沒勾）；
+ * 肌群從上次紀錄或動作庫帶（原本存空字串）。已經在畫面上的動作 → 不重複加，回原 rows。
+ * 自訂名稱（動作庫找不到）照樣可以加。
+ */
+export function addExercise(
+  rows: SessionSetRow[],
+  name: string,
+  opts: { sets?: number; lastSameTypeSets?: DbSet[]; lastByExercise?: LastByExercise; muscleOf?: (name: string) => string | null } | number = {}
+): SessionSetRow[] {
+  const o = typeof opts === 'number' ? { sets: opts } : opts
   const n = name.trim()
-  if (!n) return rows
-  const fresh = Array.from({ length: sets }, (): SessionSetRow => ({
-    id: newId(), exercise_name: n, muscle_group: '', weight: null, reps: null, rpe: null,
-    is_main_lift: false, done: false, touched: false, prevWeight: null, prevReps: null, kind: 'work',
-  }))
+  if (!n || rows.some(r => r.exercise_name === n)) return rows
+  const lastSame = o.lastSameTypeSets ?? []
+  const byEx = o.lastByExercise ?? {}
+  const count = Math.min(20, Math.max(1, o.sets ?? byEx[n]?.num_sets ?? 3))
+  const muscle = byEx[n]?.muscle_group || o.muscleOf?.(n) || ''
+  const fresh = Array.from({ length: count }, (_, i): SessionSetRow => {
+    const prev = prevForSet(n, i, lastSame, byEx)
+    return {
+      id: newId(), exercise_name: n, muscle_group: muscle, weight: prev.weight, reps: prev.reps, rpe: null,
+      is_main_lift: false, done: false, touched: false, prevWeight: prev.weight, prevReps: prev.reps, kind: 'work',
+    }
+  })
   return [...rows, ...fresh]
 }
 
@@ -423,7 +517,7 @@ export function toggleWarmup(rows: SessionSetRow[], id: string): SessionSetRow[]
     if (r.id !== id) return r
     const k = setKindOf(r)
     if (k === 'timed') return r
-    return k === 'warmup' ? { ...r, kind: 'work' } : { ...r, kind: 'warmup', prevWeight: null, prevReps: null }
+    return k === 'warmup' || k === 'drop' ? { ...r, kind: 'work' } : { ...r, kind: 'warmup', prevWeight: null, prevReps: null }
   })
 }
 
@@ -459,16 +553,19 @@ export function replaceExercise(
   from: string,
   to: string,
   lastSameTypeSets: DbSet[],
-  lastByExercise: LastByExercise
+  lastByExercise: LastByExercise,
+  /** B-c：true（預設）＝已勾的組留在原動作名下；false＝已勾的組刪掉（那幾格改成新動作、取消勾選，組數不變） */
+  opts: { keepDone?: boolean; muscleOf?: (name: string) => string | null } = {}
 ): SessionSetRow[] {
   const name = to.trim()
   if (!name || name === from) return rows
-  const muscle = lastByExercise[name]?.muscle_group || ''
+  const keepDone = opts.keepDone !== false
+  const muscle = lastByExercise[name]?.muscle_group || opts.muscleOf?.(name) || ''
   let workIdx = 0
   return rows.map((r): SessionSetRow => {
-    if (r.exercise_name !== from || r.done || r.skipped) return r
+    if (r.exercise_name !== from || r.skipped || (r.done && keepDone)) return r
     const kind = setKindOf(r)
-    const base: SessionSetRow = { ...r, exercise_name: name, muscle_group: muscle, is_main_lift: false, rpe: null, touched: false, note: null }
+    const base: SessionSetRow = { ...r, exercise_name: name, muscle_group: muscle, is_main_lift: false, rpe: null, done: false, touched: false, note: null }
     if (kind !== 'work') return base
     const prev = prevForSet(name, workIdx++, lastSameTypeSets, lastByExercise)
     return { ...base, weight: prev.weight, reps: prev.reps ?? r.reps, prevWeight: prev.weight, prevReps: prev.reps }
@@ -479,7 +576,7 @@ export function replaceExercise(
 export function remainingSets(rows: SessionSetRow[]): Array<{ name: string; count: number }> {
   const out: Array<{ name: string; count: number }> = []
   for (const r of rows) {
-    if (r.done || r.skipped) continue
+    if (r.done || r.skipped || r.addon || setKindOf(r) === 'drop') continue
     const hit = out.find(x => x.name === r.exercise_name)
     if (hit) hit.count += 1
     else out.push({ name: r.exercise_name, count: 1 })
@@ -504,7 +601,8 @@ export interface RemainingBreakdown {
 export function remainingBreakdown(rows: SessionSetRow[]): RemainingBreakdown {
   const items: RemainingBreakdown['items'] = []
   for (const r of rows) {
-    if (r.done || r.skipped) continue
+    // 加做、遞減組是可做可不做的，不擋存檔確認
+    if (r.done || r.skipped || r.addon || setKindOf(r) === 'drop') continue
     let hit = items.find(x => x.name === r.exercise_name)
     if (!hit) { hit = { name: r.exercise_name, work: 0, warmup: 0, timed: 0 }; items.push(hit) }
     const k = setKindOf(r)
@@ -540,15 +638,16 @@ export function formatRemainingItems(b: RemainingBreakdown): string {
 
 /** N2：一個動作的組數拆分（略過的不算） */
 export function exerciseSetCounts(rows: SessionSetRow[], exercise: string) {
-  let workDone = 0, workTotal = 0, warmupDone = 0, warmupTotal = 0, skipped = 0
+  let workDone = 0, workTotal = 0, warmupDone = 0, warmupTotal = 0, dropDone = 0, dropTotal = 0, skipped = 0
   for (const r of rows) {
     if (r.exercise_name !== exercise) continue
     if (r.skipped) { skipped += 1; continue }
     const k = setKindOf(r)
     if (k === 'warmup') { warmupTotal += 1; if (r.done) warmupDone += 1 }
+    else if (k === 'drop') { dropTotal += 1; if (r.done) dropDone += 1 }
     else { workTotal += 1; if (r.done) workDone += 1 }
   }
-  return { workDone, workTotal, warmupDone, warmupTotal, skipped }
+  return { workDone, workTotal, warmupDone, warmupTotal, dropDone, dropTotal, skipped }
 }
 
 /**
@@ -561,6 +660,7 @@ export function formatCollapsedLine(rows: SessionSetRow[], exercise: string, opt
   if (opts.timed) parts.push('完成')
   else if (c.workTotal > 0) parts.push(`${c.workDone}/${c.workTotal} 組`)
   if (!opts.timed && c.warmupDone > 0) parts.push(`熱身 ${c.warmupDone}`)
+  if (!opts.timed && c.dropDone > 0) parts.push(`遞減 ${c.dropDone}`)
   if (opts.best) parts.push(`最佳 ${opts.best}`)
   if (c.skipped > 0) parts.push(`略過 ${c.skipped} 組`)
   return parts.join(' · ')
@@ -623,20 +723,24 @@ export function sessionRowsToPayload(rows: SessionSetRow[]): Array<{
         reps: r.reps,
         rpe: r.rpe,
         is_main_lift: r.is_main_lift,
-        note: kind === 'warmup' ? WARMUP_SET_NOTE : kind === 'timed' ? TIMED_SET_NOTE : (r.note ?? null),
+        note: kind === 'warmup' ? WARMUP_SET_NOTE : kind === 'timed' ? TIMED_SET_NOTE : kind === 'drop' ? DROP_SET_NOTE : (r.note ?? null),
       }
     })
 }
 
 /**
- * 頂端 KPI：已完成組數、訓練量、跟上次同進度比。
- * doneCount／total／tonnage／deltaPct 只算正式組（不含熱身、計時、略過）；
- * progressDone／progressTotal 給進度條與「能不能存」用（含熱身、計時，不含略過）。
+ * 頂端 KPI：已完成組數、訓練量、跟上次同進度比。口徑見 design.md §3：
+ * doneCount／total ＝ 正式組、不含加做（主卡組數也用這個 → #258 主卡＝記組畫面）；
+ * tonnage／deltaPct ＝ 勾完的正式組（含加做；不含熱身、計時、遞減、略過）；
+ * progressDone／progressTotal 給進度條（含熱身、計時；不含略過、加做、遞減）；
+ * anyDone ＝ 有沒有勾任何一列（能不能存）。
  */
 export function sessionStats(rows: SessionSetRow[]) {
   const live = rows.filter(r => !r.skipped)
-  const counted = rows.filter(isCountable)
-  const done = counted.filter(r => r.done)
+  const planned = rows.filter(isPlanned)
+  const addon = rows.filter(r => isCountable(r) && r.addon)
+  const done = rows.filter(isCountable).filter(r => r.done)
+  const progress = live.filter(r => !r.addon && setKindOf(r) !== 'drop')
   const tonnage = done.reduce((s, r) => s + (r.weight || 0) * (r.reps || 0), 0)
   let cur = 0
   let prev = 0
@@ -648,12 +752,16 @@ export function sessionStats(rows: SessionSetRow[]) {
   }
   const deltaPct = prev > 0 ? Math.round(((cur - prev) / prev) * 100) : null
   return {
-    doneCount: done.length,
-    total: counted.length,
+    doneCount: planned.filter(r => r.done).length,
+    total: planned.length,
+    addonDone: addon.filter(r => r.done).length,
+    addonTotal: addon.length,
+    dropDone: live.filter(r => r.done && setKindOf(r) === 'drop').length,
     tonnage: Math.round(tonnage),
     deltaPct,
-    progressDone: live.filter(r => r.done).length,
-    progressTotal: live.length,
+    progressDone: progress.filter(r => r.done).length,
+    progressTotal: progress.length,
+    anyDone: live.some(r => r.done),
   }
 }
 
@@ -773,6 +881,8 @@ export function pickCompoundLift(
 export interface SessionSummary {
   minutes: number | null
   doneCount: number
+  /** 遞減組（另計，不在 doneCount 裡） */
+  dropDone?: number
   tonnage: number
   /** 比上次同類型訓練量 ±%；上次沒資料 null */
   deltaPct: number | null
@@ -868,7 +978,9 @@ export function buildSessionSummary(
   }
   return {
     minutes: sessionDurationMinutes(opts.startedAt, opts.now, opts.manualMinutes),
-    doneCount: stats.doneCount,
+    // 總結「完成 N 組」＝實際做的正式組（含加做，不含熱身／計時／遞減）
+    doneCount: stats.doneCount + stats.addonDone,
+    dropDone: stats.dropDone,
     tonnage: stats.tonnage,
     deltaPct,
     prs,

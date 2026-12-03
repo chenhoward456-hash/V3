@@ -20,6 +20,7 @@ const {
   mockTrainingAdvice,
   mockModeRecommendation,
   mockGetTrainingAdvice,
+  mockGenerateRecoveryAssessment,
   mockGetTrainingModeRecommendation,
   mockAnalyzeTrainingPattern,
   mockExtractHormoneLabs,
@@ -49,7 +50,10 @@ const {
     reasons: ['Good recovery state'],
   }
 
+  // route 改成：buildRecoveryInput → generateRecoveryAssessment → getTrainingAdviceFromRecovery
+  //（跟 /api/recovery-assessment 同一份輸入）。mockGetTrainingAdvice 現在代表 getTrainingAdviceFromRecovery。
   const mockGetTrainingAdvice = vi.fn().mockReturnValue(mockTrainingAdvice)
+  const mockGenerateRecoveryAssessment = vi.fn().mockReturnValue({ score: 65 })
   const mockGetTrainingModeRecommendation = vi.fn().mockReturnValue(mockModeRecommendation)
   const mockAnalyzeTrainingPattern = vi.fn().mockReturnValue({
     weeklyFrequency: 4,
@@ -76,6 +80,7 @@ const {
     mockTrainingAdvice,
     mockModeRecommendation,
     mockGetTrainingAdvice,
+    mockGenerateRecoveryAssessment,
     mockGetTrainingModeRecommendation,
     mockAnalyzeTrainingPattern,
     mockExtractHormoneLabs,
@@ -231,8 +236,9 @@ vi.mock('@/lib/supabase', () => ({
   createServiceSupabase: () => mockSupabase,
 }))
 
-vi.mock('@/lib/ai-insights', () => ({
-  getTrainingAdvice: mockGetTrainingAdvice,
+vi.mock('@/lib/recovery-engine', () => ({
+  generateRecoveryAssessment: mockGenerateRecoveryAssessment,
+  getTrainingAdviceFromRecovery: mockGetTrainingAdvice,
 }))
 
 vi.mock('@/lib/training-mode-engine', () => ({
@@ -273,6 +279,7 @@ describe('GET /api/training-readiness', () => {
     resetChainMocks()
     // Restore default return values for engine mocks after clearAllMocks
     mockGetTrainingAdvice.mockReturnValue(mockTrainingAdvice)
+    mockGenerateRecoveryAssessment.mockReturnValue({ score: 65 })
     mockGetTrainingModeRecommendation.mockReturnValue(mockModeRecommendation)
     mockAnalyzeTrainingPattern.mockReturnValue({
       weeklyFrequency: 4,
@@ -501,15 +508,11 @@ describe('GET /api/training-readiness', () => {
     const res = await GET(req)
 
     expect(res.status).toBe(200)
-    // getTrainingAdvice should be called with wearable data (only the entry that has device data)
-    expect(mockGetTrainingAdvice).toHaveBeenCalledWith(
-      expect.any(Array), // wellnessLogs
-      expect.any(Array), // trainingLogs
-      expect.arrayContaining([
-        expect.objectContaining({ device_recovery_score: 80, hrv: 55 }),
-      ]),
-      undefined, // no lab data
-    )
+    // 恢復輸入（跟 /api/recovery-assessment 同一個 buildRecoveryInput）要帶穿戴欄位
+    const input = mockGenerateRecoveryAssessment.mock.calls[0][0]
+    expect(input.wellness).toEqual(expect.arrayContaining([
+      expect.objectContaining({ device_recovery_score: 80, hrv: 55 }),
+    ]))
   })
 
   it('passes undefined for wearable data when no device data exists', async () => {
@@ -535,12 +538,8 @@ describe('GET /api/training-readiness', () => {
     const res = await GET(req)
 
     expect(res.status).toBe(200)
-    expect(mockGetTrainingAdvice).toHaveBeenCalledWith(
-      expect.any(Array),
-      expect.any(Array),
-      undefined, // no wearable data
-      undefined,
-    )
+    const input = mockGenerateRecoveryAssessment.mock.calls[0][0]
+    expect(input.wellness.every((w: any) => w.device_recovery_score == null && w.hrv == null)).toBe(true)
   })
 
   // ── Lab data for training advice ──
@@ -572,15 +571,11 @@ describe('GET /api/training-readiness', () => {
     const res = await GET(req)
 
     expect(res.status).toBe(200)
-    expect(mockGetTrainingAdvice).toHaveBeenCalledWith(
-      expect.any(Array),
-      expect.any(Array),
-      undefined, // no wearable data
-      expect.arrayContaining([
-        // DB 寫 normal，重算後是 alert → 證明不再信 DB status（稽核 E11）
-        expect.objectContaining({ test_name: '鐵蛋白', status: 'alert' }),
-      ]),
-    )
+    const input = mockGenerateRecoveryAssessment.mock.calls[0][0]
+    // DB 寫 normal，重算後是 alert → 證明不再信 DB status（稽核 E11）
+    expect(input.labResults).toEqual(expect.arrayContaining([
+      expect.objectContaining({ test_name: '鐵蛋白', status: 'alert' }),
+    ]))
   })
 
   // ── Weight history analysis: weeklyWeightChangePercent and plateau detection ──
@@ -1367,7 +1362,7 @@ describe('GET /api/training-readiness', () => {
         gene_apoe: 'E4/E4',
         gene_depression_risk: 'LL',
         goal_type: 'cut',
-        prep_phase: 'mid_prep',
+        prep_phase: 'cut',
         competition_enabled: true,
         client_mode: 'bodybuilding',
         diet_start_date: '2024-01-15',
@@ -1433,12 +1428,27 @@ describe('GET /api/training-readiness', () => {
     const modeCall = mockGetTrainingModeRecommendation.mock.calls[0][0]
     expect(modeCall.metabolicStress).toEqual({ score: 30, level: 'low' })
     expect(modeCall.goalType).toBe('cut')
-    expect(modeCall.prepPhase).toBe('mid_prep')
+    expect(modeCall.prepPhase).toBe('cut')
     expect(modeCall.geneticProfile).toEqual({
       mthfr: 'TT',
       apoe: 'E4/E4',
       serotonin: 'LL',
       depressionRisk: null,
     })
+  })
+
+  it('休賽期（bodybuilding off_season）即使 goal_type 殘留 cut 也不算減脂代謝壓力、恢復輸入不帶減脂週數', async () => {
+    setupTableMocks({
+      client: {
+        id: 'uuid-off', gene_mthfr: null, gene_apoe: null, gene_depression_risk: null,
+        goal_type: 'cut', prep_phase: 'off_season', competition_enabled: true, client_mode: 'bodybuilding',
+        diet_start_date: '2026-01-01', gender: '男性',
+      },
+      wellness: [], training: [], labResults: [], allLabs: [], weightHistory: [], nutritionLogs: [],
+    })
+    const res = await GET(buildRequest('http://localhost/api/training-readiness?clientId=off-client'))
+    expect(res.status).toBe(200)
+    expect(mockCalculateMetabolicStressScore).not.toHaveBeenCalled()
+    expect(mockGenerateRecoveryAssessment.mock.calls[0][0].dietDurationWeeks).toBeNull()
   })
 })

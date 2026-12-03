@@ -11,7 +11,7 @@ import { ChevronLeft } from 'lucide-react'
 import { useClientData } from '@/hooks/useClientData'
 import { TRAINING_TYPES } from '@/components/client/types'
 import { actualVolume, MUSCLE_LABEL } from '@/lib/volume-audit'
-import { getLocalDateStr } from '@/lib/date-utils'
+import { thisWeekRange, taipeiToday, weekLabelOf, shortMD } from '@/lib/week-range'
 import { workingSetsOnly } from '@/lib/training-set-kind'
 
 const getTypeBgColor = (type: string) => {
@@ -116,12 +116,11 @@ export default function ClientOverviewPage() {
     return count
   }, [bodyData, trainingLogs, nutritionLogs, wellness, supplementLogs])
 
-  // ===== 本週摘要（rolling 7 天）=====
+  // ===== 本週摘要（台北週一～今天，跟計畫頁「本週訓練」與下方「本週肌群組數」同一個範圍）=====
+  const week = useMemo(() => thisWeekRange(taipeiToday()), [])
   const weekSummary = useMemo(() => {
-    const today = new Date(); today.setHours(0, 0, 0, 0)
-    const weekAgo = new Date(today); weekAgo.setDate(today.getDate() - 6)
-    const startStr = weekAgo.toISOString().split('T')[0]
-    const todayStr = today.toISOString().split('T')[0]
+    const startStr = week.start
+    const todayStr = week.end
 
     const trainDays = trainingLogs.filter(l =>
       l.date >= startStr && l.date <= todayStr && l.training_type !== 'rest'
@@ -145,7 +144,7 @@ export default function ClientOverviewPage() {
     const proteinTotalLogs = wkNutri.filter((n: any) => n.protein_grams != null).length
 
     return { trainDays, weightDelta, proteinHits, proteinTotalLogs, hasProteinTarget: !!proteinTarget }
-  }, [trainingLogs, bodyData, nutritionLogs, c?.protein_target])
+  }, [trainingLogs, bodyData, nutritionLogs, c?.protein_target, week])
 
   // ===== 體重 / 體脂 趨勢 =====
   const bodyTrend = useMemo(() => {
@@ -369,7 +368,7 @@ export default function ClientOverviewPage() {
     }
     return Object.entries(byWeek)
       .sort(([a], [b]) => a.localeCompare(b))
-      .map(([wk, ton]) => ({ week: fmtDate(wk), 訓練量: Math.round(ton) }))
+      .map(([wk, ton]) => ({ week: shortMD(wk), weekStart: wk, 訓練量: Math.round(ton) }))
   }, [trainingSets])
 
   // ===== 每肌群週組數（最近一週）=====
@@ -379,15 +378,12 @@ export default function ClientOverviewPage() {
   // ⚠️ 日期用 getLocalDateStr，不要 toISOString()（UTC 會讓凌晨 0-8 點少算一天）。
   const muscleVolume = useMemo(() => {
     if (trainingSets.length === 0) return []
-    const today = new Date()
-    const start = new Date(today); start.setDate(today.getDate() - 6)
-    const startStr = getLocalDateStr(start)
-    const todayStr = getLocalDateStr(today)
-    const r = actualVolume(trainingSets.filter((s: any) => s.date >= startStr && s.date <= todayStr))
+    // 本週＝台北週一～今天（以前是近 7 天滾動，跟「本週訓練 N 天」範圍不同）
+    const r = actualVolume(trainingSets.filter((s: any) => s.date >= week.start && s.date <= week.end))
     return (Object.entries(r.byMuscle) as [keyof typeof MUSCLE_LABEL, number][])
       .map(([m, n]) => ({ 肌群: MUSCLE_LABEL[m], 組數: n }))
       .sort((a, b) => b.組數 - a.組數)
-  }, [trainingSets])
+  }, [trainingSets, week])
 
   // ===== 「Howard 解讀」一句話（規則 driven）=====
   const goalInsight = useMemo(() => {
@@ -546,7 +542,7 @@ export default function ClientOverviewPage() {
 
           {/* 本週一句話摘要 */}
           <div className="mt-4 pt-3 border-t border-white/10">
-            <p className="text-[11px] uppercase tracking-wider text-zinc-500 mb-1.5">本週（近 7 天）</p>
+            <p className="text-[11px] uppercase tracking-wider text-zinc-500 mb-1.5">本週 {week.label}</p>
             <p className="text-sm leading-relaxed text-zinc-200">
               訓練 <b>{weekSummary.trainDays}</b> 天
               {weekSummary.weightDelta != null && (
@@ -834,9 +830,15 @@ export default function ClientOverviewPage() {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {weeklyTonnage.length >= 2 && (
                 <div className="bg-white border border-slate-200 rounded-2xl p-5">
-                  <h3 className="text-sm font-semibold text-gray-900 mb-3">📈 每週訓練量</h3>
+                  <h3 className="text-sm font-semibold text-gray-900 mb-1">📈 每週訓練量</h3>
+                  {/* 日期範圍標清楚：第一週週一～最後一週週日；最後一週不是本週要講 */}
+                  <p className="text-[11px] text-gray-400 mb-3">
+                    {weekLabelOf(weeklyTonnage[0].weekStart).split('–')[0]}–{weekLabelOf(weeklyTonnage[weeklyTonnage.length - 1].weekStart).split('–')[1]}
+                    {weeklyTonnage[weeklyTonnage.length - 1].weekStart < week.start && `（最近一週有紀錄：${weekLabelOf(weeklyTonnage[weeklyTonnage.length - 1].weekStart)}）`}
+                    ・X 軸＝該週週一
+                  </p>
                   <ResponsiveContainer width="100%" height={200}>
-                    <BarChart data={weeklyTonnage}>
+                    <BarChart data={weeklyTonnage} margin={{ top: 20, right: 8, left: 0, bottom: 0 }}>
                       <CartesianGrid strokeDasharray="3 3" />
                       <XAxis dataKey="week" fontSize={10} />
                       <YAxis fontSize={10} />
@@ -855,7 +857,7 @@ export default function ClientOverviewPage() {
               )}
               {muscleVolume.length > 0 && (
                 <div className="bg-white border border-slate-200 rounded-2xl p-5">
-                  <h3 className="text-sm font-semibold text-gray-900 mb-3">🎯 本週肌群組數</h3>
+                  <h3 className="text-sm font-semibold text-gray-900 mb-3">🎯 本週肌群組數 <span className="text-[11px] font-normal text-gray-400">（{week.label}）</span></h3>
                   {/* ⚠️ 高度要跟著筆數長、YAxis 要 interval={0}：
                       不然 recharts 會自動藏掉重疊的刻度標籤（原本「胸」那根就沒有名字）。 */}
                   <ResponsiveContainer width="100%" height={Math.max(200, muscleVolume.length * 34)}>

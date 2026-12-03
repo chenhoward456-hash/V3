@@ -6,11 +6,11 @@
  * 前端 RecoveryDashboard 元件消費此 API
  */
 
-import { calculateLabStatus } from '@/utils/labStatus'
 import { NextRequest, NextResponse } from 'next/server'
 import { createLogger } from '@/lib/logger'
 import { createServiceSupabase } from '@/lib/supabase'
-import { generateRecoveryAssessment, type RecoveryInput } from '@/lib/recovery-engine'
+import { generateRecoveryAssessment } from '@/lib/recovery-engine'
+import { buildRecoveryInput, recoverySinceDate, RECOVERY_LAB_LIMIT } from '@/lib/recovery-input'
 import { deepDegrade } from '@/lib/compliance-scrub'
 import { denyInactiveClient } from '@/lib/active-client'
 
@@ -29,7 +29,7 @@ export async function GET(request: NextRequest) {
 
     const { data: client } = await supabase
       .from('clients')
-      .select('id, gender, diet_start_date, prep_phase, client_mode, competition_enabled, is_active, expires_at')
+      .select('id, gender, diet_start_date, prep_phase, client_mode, goal_type, competition_enabled, is_active, expires_at')
       .eq('unique_code', clientId)
       .single()
 
@@ -41,9 +41,9 @@ export async function GET(request: NextRequest) {
     if (denied) return denied
 
     // 查最近 30 天 wellness（recovery engine 用前 3 天 vs 4-30 天計算基線）
-    const thirtyDaysAgo = new Date()
-    thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30)
-    const sinceDate = thirtyDaysAgo.toISOString().split('T')[0]
+    // 時間窗／欄位／減脂週數判斷都在 lib/recovery-input.ts（跟 /api/training-readiness 共用 → 分數一致）
+    const now = new Date()
+    const sinceDate = recoverySinceDate(now)
 
     const [wellnessRes, trainingRes, labRes] = await Promise.all([
       supabase
@@ -63,51 +63,17 @@ export async function GET(request: NextRequest) {
         .select('test_name, value, unit, status')
         .eq('client_id', client.id)
         .order('date', { ascending: false })
-        .limit(30),
+        .limit(RECOVERY_LAB_LIMIT),
     ])
 
-    // 計算減脂週數
-    let dietDurationWeeks: number | null = null
-    if (client.diet_start_date) {
-      const cutStart = new Date(client.diet_start_date)
-      dietDurationWeeks = Math.floor((Date.now() - cutStart.getTime()) / (7 * 24 * 60 * 60 * 1000))
-    }
-
-    // 判斷經期/黃體期（簡易：從 wellness 的 period_start 推導）
-    // 目前 wellness 表沒有完整經期追蹤，先設為 undefined
-    const input: RecoveryInput = {
-      wellness: (wellnessRes.data || []).map(w => ({
-        date: w.date,
-        sleep_quality: w.sleep_quality,
-        energy_level: w.energy_level,
-        mood: w.mood,
-        stress: w.stress_level,
-        training_drive: w.training_drive,
-        device_recovery_score: w.device_recovery_score,
-        hrv: w.hrv,
-        resting_hr: w.resting_hr,
-        wearable_sleep_score: w.wearable_sleep_score,
-        respiratory_rate: w.respiratory_rate,
-      })),
-      trainingLogs: (trainingRes.data || []).map(t => ({
-        date: t.date,
-        training_type: t.training_type,
-        rpe: t.rpe,
-        duration: t.duration,
-        sets: t.sets,
-      })),
-      labResults: (labRes.data || []).map(l => ({
-        test_name: l.test_name,
-        value: l.value as number | null,
-        unit: l.unit,
-        // 紅線 4／稽核 E11：用 calculateLabStatus 重算，不讀 DB status
-        status: (l.value != null && Number.isFinite(Number(l.value))
-          ? calculateLabStatus(String(l.test_name), Number(l.value), client.gender === '女性' ? '女性' : client.gender === '男性' ? '男性' : undefined)
-          : 'normal') as 'normal' | 'attention' | 'alert',
-      })),
-      dietDurationWeeks,
-      prepPhase: client.prep_phase,
-    }
+    // 減脂週數只在減脂／備賽減脂階段才算（休賽／增肌 = null，不會出現「減脂已 N 週」）
+    const input = buildRecoveryInput({
+      client,
+      wellness: wellnessRes.data || [],
+      trainingLogs: trainingRes.data || [],
+      labs: labRes.data || [],
+      now,
+    })
 
     const assessment = generateRecoveryAssessment(input)
 

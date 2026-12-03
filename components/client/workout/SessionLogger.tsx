@@ -14,8 +14,10 @@ import {
   toggleSetDone,
   addSetToExercise,
   removeLastSet,
+  removeExercise,
+  moveExercise,
+  addDropSet,
   fillFromPreviousSet,
-  addExercise,
   toggleWarmup,
   addWarmupSet,
   skipExercise,
@@ -35,11 +37,24 @@ import {
   formatRecordLine,
   formatWeightReps,
   formatElapsed,
+  addExercise as addExerciseLocal,
 } from '@/lib/workout-session'
 import exercisesData from '@/data/libraries/exercises.json'
 import { suggestExercises, type ExerciseItem } from '@/lib/food-search'
 
 const EXERCISES = exercisesData as unknown as readonly ExerciseItem[]
+
+/** 動作庫查肌群（名稱或別名完全相同才算）；自訂動作回 null（統計會用名稱推） */
+function findInLibrary(name: string): ExerciseItem | undefined {
+  const n = name.trim()
+  return EXERCISES.find(x => x.name_zh === n || (x.aliases ?? []).includes(n))
+}
+function muscleOfName(name: string): string | null {
+  return findInLibrary(name)?.muscle_group ?? null
+}
+
+/** 刪除後的「復原」提示（B-f）：6 秒內可回到刪除前 */
+const UNDO_MS = 6000
 
 /**
  * 記組畫面 ②（全螢幕）：每個動作一張卡，一組一列「組｜上次｜kg｜次數｜RPE｜✓」。
@@ -58,8 +73,14 @@ interface SessionLoggerProps {
   skeleton?: Array<{ name: string; rx: string; rpe: string | null }>
   /** 各動作 120 天內的「上次最佳／歷史最重／最佳推估 1RM」（卡片小字、PR 標籤用） */
   records: Record<string, ExerciseRecord>
-  /** 換動作（父層改 rows＋meta：要用新名稱的上次紀錄重算） */
-  onReplaceExercise: (from: string, to: string) => void
+  /** 換動作（父層改 rows＋meta：要用新名稱的上次紀錄重算）；keepDone=false → 已勾的組刪掉 */
+  onReplaceExercise: (from: string, to: string, opts?: { keepDone?: boolean; muscle?: string | null }) => void
+  /** 臨時加動作（父層用上次紀錄預填）；沒給就用本地 addExercise（不預填） */
+  onAddExercise?: (name: string, muscle: string | null) => void
+  /** 捨棄本機草稿（已在畫面內確認過） */
+  onDiscardDraft?: () => void
+  /** 目前有本機草稿（顯示「捨棄草稿」） */
+  hasDraft?: boolean
   submitting: boolean
   onClose: () => void
   /** 確認過（全部勾完／略過，或學員按「沒做，直接存」）才呼叫 */
@@ -132,6 +153,10 @@ function ExerciseNameInput({
     // 已經是完整動作名就收起來
     return list.length === 1 && list[0].name_zh === value.trim() ? [] : list
   }, [open, value])
+  // B-d：動作庫沒有完全一樣的名字 → 最後一項明講「用你打的名稱」
+  const typed = value.trim()
+  const showCustom = open && typed.length > 0 && !findInLibrary(typed)
+  const listOpen = suggestions.length > 0 || showCustom
   return (
     <>
       <input
@@ -144,13 +169,13 @@ function ExerciseNameInput({
         placeholder={placeholder}
         aria-label={ariaLabel}
         aria-autocomplete="list"
-        aria-expanded={suggestions.length > 0}
+        aria-expanded={listOpen}
         aria-controls={listId}
         autoComplete="off"
         autoFocus={autoFocus}
         className="flex-1 min-w-0 h-11 px-3 rounded-xl border border-slate-200 bg-white text-[15px] placeholder:text-text-3 focus:outline-none focus:ring-2 focus:ring-primary-500"
       />
-      {suggestions.length > 0 && (
+      {listOpen && (
         <ul
           id={listId}
           role="listbox"
@@ -171,6 +196,19 @@ function ExerciseNameInput({
               </button>
             </li>
           ))}
+          {showCustom && (
+            <li role="option" aria-selected={false}>
+              <button
+                type="button"
+                onMouseDown={e => e.preventDefault()}
+                onClick={() => { onChange(typed); setOpen(false) }}
+                className="w-full text-left px-3 min-h-[44px] flex items-center gap-2"
+              >
+                <span className="text-[15px] text-slate-900 truncate">用「{typed}」</span>
+                <span className="text-xs text-text-3 shrink-0">動作庫沒有 · 自訂動作</span>
+              </button>
+            </li>
+          )}
         </ul>
       )}
     </>
@@ -193,7 +231,7 @@ const fmtKg = (n: number) => (Number.isInteger(n) ? String(n) : String(Math.roun
 function SummaryView({ summary }: { summary: SessionSummary }) {
   const tiles = [
     { l: '時間', v: summary.minutes != null ? String(summary.minutes) : '—', u: summary.minutes != null ? '分鐘' : '' },
-    { l: '完成', v: String(summary.doneCount), u: '組' },
+    { l: '完成', v: String(summary.doneCount), u: summary.dropDone ? `組 · 遞減 ${summary.dropDone}` : '組' },
     { l: '訓練量', v: summary.tonnage.toLocaleString(), u: 'kg' },
     {
       l: '比上次同類型',
@@ -255,6 +293,7 @@ function SummaryView({ summary }: { summary: SessionSummary }) {
 
 export default function SessionLogger({
   title, rows, onRowsChange, meta, startedAt, loadState, onRetryLoad, skeleton = [], records, onReplaceExercise,
+  onAddExercise, onDiscardDraft, hasDraft = false,
   submitting, onClose, onFinish, summary = null, onSummaryDone,
 }: SessionLoggerProps) {
   const isLoading = loadState === 'loading'
@@ -267,7 +306,20 @@ export default function SessionLogger({
   const [newExercise, setNewExercise] = useState('')
   // 「⋯」選單／換動作輸入
   const [menuFor, setMenuFor] = useState<string | null>(null)
-  const [replacing, setReplacing] = useState<{ from: string; to: string } | null>(null)
+  const [replacing, setReplacing] = useState<{ from: string; to: string; keepDone: boolean } | null>(null)
+  // B-f：刪除後可復原（保存刪除前的 rows）
+  const [undo, setUndo] = useState<{ label: string; rows: SessionSetRow[]; at: number } | null>(null)
+  useEffect(() => {
+    if (!undo) return
+    const t = window.setTimeout(() => setUndo(null), UNDO_MS)
+    return () => window.clearTimeout(t)
+  }, [undo])
+  const withUndo = (label: string, next: SessionSetRow[]) => {
+    setUndo({ label, rows, at: Date.now() })
+    onRowsChange(next)
+  }
+  // B-h：捨棄草稿要先確認
+  const [confirmDiscard, setConfirmDiscard] = useState(false)
   // F7：還有沒勾的組 → 就地確認
   const [confirmSave, setConfirmSave] = useState(false)
   // N3：標題數字只算正式組（跟頂端「已完成 x / y 組」同一把尺），計時動作另外以「個動作」列
@@ -358,15 +410,25 @@ export default function SessionLogger({
   const hasPr = (name: string) => exerciseSessionPr(rows, name, records[name]) != null
 
   // 「⋯」選單（展開卡與收起的未完成卡共用）
-  const renderExerciseMenu = (name: string, doneLive: number, posClass: string) => (
+  const renderExerciseMenu = (name: string, doneLive: number, posClass: string) => {
+    const idx = order.indexOf(name)
+    const itemCls = 'w-full text-left px-3.5 min-h-[44px] text-[15px] text-slate-900 disabled:text-text-3'
+    return (
     <>
       <button type="button" aria-label="關閉選單" className="fixed inset-0 z-10 cursor-default" onClick={() => setMenuFor(null)} />
       <div role="menu" aria-label={`${name} 選單`} className={`absolute ${posClass} z-20 w-44 bg-white border border-slate-200 rounded-xl shadow-[0_8px_24px_rgba(14,26,34,0.14)] py-1`}>
+        {/* B-a：換順序，已記的組跟著動作走 */}
+        <button type="button" role="menuitem" disabled={idx <= 0} onClick={() => { setMenuFor(null); onRowsChange(moveExercise(rows, name, -1)) }} className={itemCls}>
+          往上移
+        </button>
+        <button type="button" role="menuitem" disabled={idx < 0 || idx >= order.length - 1} onClick={() => { setMenuFor(null); onRowsChange(moveExercise(rows, name, 1)) }} className={itemCls}>
+          往下移
+        </button>
         <button
           type="button"
           role="menuitem"
           // 換動作要輸入框 → 展開那張卡
-          onClick={() => { setMenuFor(null); setOpenName(name); setReplacing({ from: name, to: '' }) }}
+          onClick={() => { setMenuFor(null); setOpenName(name); setReplacing({ from: name, to: '', keepDone: true }) }}
           className="w-full text-left px-3.5 min-h-[44px] text-[15px] text-slate-900"
         >
           換動作
@@ -383,12 +445,25 @@ export default function SessionLogger({
         >
           略過{doneLive > 0 ? '剩下的組' : '這個動作'}
         </button>
+        <button
+          type="button"
+          role="menuitem"
+          onClick={() => {
+            setMenuFor(null)
+            withUndo(`已刪除「${name}」`, removeExercise(rows, name))
+            if (activeName === name) setOpenName(null)
+          }}
+          className="w-full text-left px-3.5 min-h-[44px] text-[15px] text-rose-700"
+        >
+          刪除這個動作
+        </button>
       </div>
     </>
-  )
+    )
+  }
 
   const progressPct = stats.progressTotal > 0 ? Math.round((stats.progressDone / stats.progressTotal) * 100) : 0
-  const canSave = loadState === 'ok' && stats.progressDone > 0 && !submitting
+  const canSave = loadState === 'ok' && stats.anyDone && !submitting
 
   const onFinishClick = () => {
     if (remainingCount > 0) { setConfirmSave(true); return }
@@ -399,7 +474,9 @@ export default function SessionLogger({
     if (!replacing) return
     const to = replacing.to.trim()
     if (to && to !== replacing.from) {
-      onReplaceExercise(replacing.from, to)
+      // B-c：選「刪掉已記的組」→ 可復原
+      if (!replacing.keepDone) setUndo({ label: `已刪除「${replacing.from}」已記的組`, rows, at: Date.now() })
+      onReplaceExercise(replacing.from, to, { keepDone: replacing.keepDone, muscle: muscleOfName(to) })
       setOpenName(to)
     }
     setReplacing(null)
@@ -432,6 +509,11 @@ export default function SessionLogger({
             <b className="block text-[22px] font-extrabold tracking-tight tabular-nums text-slate-900">
               {stats.doneCount}<span className="text-[15px] font-semibold text-text-3"> / {stats.total} 組</span>
             </b>
+            {(stats.addonTotal > 0 || stats.dropDone > 0) && (
+              <span className="text-xs font-medium text-text-3 tabular-nums">
+                {[stats.addonTotal > 0 ? `加做 ${stats.addonDone}/${stats.addonTotal}` : null, stats.dropDone > 0 ? `遞減 ${stats.dropDone}` : null].filter(Boolean).join(' · ')}
+              </span>
+            )}
           </div>
           <div className="flex-1 bg-white border border-slate-200 rounded-2xl px-3.5 py-3">
             <span className="text-[13px] font-medium text-text-3">訓練量</span>
@@ -571,7 +653,10 @@ export default function SessionLogger({
             return (
               <section key={name} data-active-card="true" aria-label={name} className="relative bg-white rounded-2xl border-[1.5px] border-primary-600 shadow-[0_4px_18px_rgba(30,74,115,0.10)] px-3.5 pt-4 pb-3">
                 <div className="flex justify-between items-start gap-2">
-                  <h3 className="text-[19px] font-bold tracking-tight text-slate-900 min-w-0 break-words">{name}</h3>
+                  <h3 className="text-[19px] font-bold tracking-tight text-slate-900 min-w-0 break-words">
+                    {name}
+                    {m?.addon && <span className="ml-1.5 align-[3px] text-[11px] font-semibold text-slate-600 bg-page border border-slate-200 rounded-md px-1.5 py-px">加做</span>}
+                  </h3>
                   <span className="flex items-center gap-1 shrink-0">
                     <span className="text-[13px] text-text-3 tabular-nums">{exIdx + 1} / {order.length}</span>
                     <button
@@ -603,7 +688,7 @@ export default function SessionLogger({
                   >
                     <ExerciseNameInput
                       value={replacing.to}
-                      onChange={v => setReplacing({ from: name, to: v })}
+                      onChange={v => setReplacing(rp => ({ from: name, to: v, keepDone: rp?.keepDone ?? true }))}
                       ariaLabel="換成哪個動作"
                       placeholder="換成…（輸入名稱）"
                       listId="exercise-replace-suggest"
@@ -612,6 +697,26 @@ export default function SessionLogger({
                     <button type="submit" disabled={!replacing.to.trim() || replacing.to.trim() === name} className="h-11 px-3.5 rounded-xl bg-primary-600 text-white text-sm font-semibold disabled:opacity-50">換</button>
                     <button type="button" onClick={() => setReplacing(null)} className="h-11 px-3 rounded-xl bg-page text-sm font-semibold text-slate-600">取消</button>
                   </form>
+                )}
+                {isReplacing && doneLive > 0 && (
+                  // B-c：已經勾了幾組 → 讓學員選保留還是刪掉
+                  <fieldset className="mb-2 text-[14px] text-slate-700" aria-label="已記的組怎麼處理">
+                    {[
+                      { v: true, t: `保留已記的 ${doneLive} 組（記在「${name}」）` },
+                      { v: false, t: `刪掉已記的 ${doneLive} 組，全部改記新動作` },
+                    ].map(o => (
+                      <label key={String(o.v)} className="flex items-center gap-2 min-h-[40px]">
+                        <input
+                          type="radio"
+                          name={`replace-keep-${exIdx}`}
+                          checked={replacing.keepDone === o.v}
+                          onChange={() => setReplacing(rp => (rp ? { ...rp, keepDone: o.v } : rp))}
+                          className="w-4 h-4 accent-primary-600"
+                        />
+                        <span className="min-w-0 break-words">{o.t}</span>
+                      </label>
+                    ))}
+                  </fieldset>
                 )}
                 {m?.note && (
                   <div className="bg-page rounded-[10px] px-2.5 py-2 text-[13px] text-slate-600 mb-2.5 whitespace-pre-wrap break-words">
@@ -657,11 +762,12 @@ export default function SessionLogger({
                     {live.map(r => {
                       const kind = setKindOf(r)
                       const isWarm = kind === 'warmup'
-                      if (!isWarm) workNo += 1
-                      const label = isWarm ? '熱身組' : `第 ${workNo} 組`
+                      const isDrop = kind === 'drop'
+                      if (!isWarm && !isDrop) workNo += 1
+                      const label = isWarm ? '熱身組' : isDrop ? '遞減組' : `第 ${workNo} 組`
                       const tone: 'done' | 'focus' | 'ghost' | 'normal' =
                         r.done ? 'done' : r.id === firstUndoneId ? 'focus' : r.touched ? 'normal' : 'ghost'
-                      const cellBg = r.done ? 'bg-ok-bg' : isWarm ? 'bg-page' : ''
+                      const cellBg = r.done ? 'bg-ok-bg' : isWarm || isDrop ? 'bg-page' : ''
                       const pr = isPrSet(r, records[name]?.bestE1rm)
                       const doneBtn = (
                         <button
@@ -685,10 +791,10 @@ export default function SessionLogger({
                               <button
                                 type="button"
                                 onClick={() => onRowsChange(toggleWarmup(rows, r.id))}
-                                aria-label={isWarm ? '熱身組：點一下改回正式組' : `${label}：點一下改成熱身組`}
-                                className={`w-8 h-9 rounded-lg text-[15px] tabular-nums ${isWarm ? 'font-bold text-slate-500 bg-slate-200/70' : 'text-slate-600'}`}
+                                aria-label={isWarm ? '熱身組：點一下改回正式組' : isDrop ? '遞減組：點一下改回正式組' : `${label}：點一下改成熱身組`}
+                                className={`w-8 h-9 rounded-lg text-[15px] tabular-nums ${isWarm || isDrop ? 'font-bold text-slate-500 bg-slate-200/70' : 'text-slate-600'}`}
                               >
-                                {isWarm ? '熱' : workNo}
+                                {isWarm ? '熱' : isDrop ? '遞' : workNo}
                               </button>
                             )}
                           </td>
@@ -700,7 +806,7 @@ export default function SessionLogger({
                             <td className={`${cellBg} text-center text-[13px] font-medium text-text-3 tabular-nums`}>
                               {pr ? (
                                 <span className="bg-primary-600 text-white text-[11px] font-bold tracking-wider px-1.5 py-0.5 rounded-md">PR</span>
-                              ) : isWarm ? '' : (formatWeightReps(r.prevWeight, r.prevReps) ?? '—')}
+                              ) : isWarm || isDrop ? '' : (formatWeightReps(r.prevWeight, r.prevReps) ?? '—')}
                             </td>
                             <td className={`${cellBg} px-[3px]`}>
                               <NumCell value={r.weight} tone={tone} ariaLabel={`${label}重量（公斤）`} onCommit={v => onRowsChange(editSetValue(rows, r.id, 'weight', v))} />
@@ -726,6 +832,16 @@ export default function SessionLogger({
                   </p>
                 )}
 
+                {!isTimed && (
+                  <button
+                    type="button"
+                    onClick={() => onRowsChange(addDropSet(rows, name))}
+                    className="text-[13px] font-semibold text-primary-600 min-h-[32px]"
+                  >
+                    ＋ 遞減組<span className="font-normal text-text-3">（不算組數）</span>
+                  </button>
+                )}
+
                 <div data-card-actions="true" className="flex gap-2 mt-1.5">
                   <button type="button" onClick={() => onRowsChange(addSetToExercise(rows, name))} className="flex-1 h-11 rounded-[10px] bg-page text-sm font-semibold text-primary-600">＋ 加一組</button>
                   {!isTimed && (
@@ -733,7 +849,7 @@ export default function SessionLogger({
                   )}
                   <button
                     type="button"
-                    onClick={() => onRowsChange(removeLastSet(rows, name))}
+                    onClick={() => withUndo(`已刪除「${name}」最後一組`, removeLastSet(rows, name))}
                     aria-label="刪掉最後一組"
                     className="w-11 h-11 rounded-[10px] bg-page text-text-3 inline-flex items-center justify-center"
                   >
@@ -746,7 +862,18 @@ export default function SessionLogger({
 
           {loadState === 'ok' && (
             <form
-              onSubmit={e => { e.preventDefault(); onRowsChange(addExercise(rows, newExercise)); setOpenName(newExercise.trim() || null); setNewExercise('') }}
+              onSubmit={e => {
+                e.preventDefault()
+                const n = newExercise.trim()
+                if (!n) return
+                // B-e／B-g：父層用上次紀錄預填；已在畫面上的動作就直接打開那張卡
+                if (!order.includes(n)) {
+                  if (onAddExercise) onAddExercise(n, muscleOfName(n))
+                  else onRowsChange(addExerciseLocal(rows, n))
+                }
+                setOpenName(n)
+                setNewExercise('')
+              }}
               className="relative flex gap-2 pt-1"
             >
               <ExerciseNameInput
@@ -759,12 +886,46 @@ export default function SessionLogger({
               <button type="submit" disabled={!newExercise.trim()} className="h-11 px-4 rounded-xl bg-white border border-slate-200 text-sm font-semibold text-primary-600 disabled:opacity-50">加入</button>
             </form>
           )}
+
+          {/* B-h：本機草稿可以捨棄（就地確認；已存進 DB 的組不受影響） */}
+          {loadState === 'ok' && hasDraft && onDiscardDraft && (
+            <div className="pt-2 pb-1 text-center">
+              {confirmDiscard ? (
+                <div role="alertdialog" aria-label="捨棄草稿" className="bg-white border border-slate-200 rounded-2xl p-3.5 text-left">
+                  <p className="text-[15px] font-semibold text-slate-900">捨棄這次還沒存的紀錄？</p>
+                  <p className="text-[13px] text-slate-600 mt-0.5">只清掉這台手機上的草稿；之前已存檔的組不會刪。</p>
+                  <div className="flex gap-2 mt-3">
+                    <button type="button" onClick={() => setConfirmDiscard(false)} className="flex-1 h-11 rounded-xl bg-page text-sm font-semibold text-slate-700">不要</button>
+                    <button type="button" onClick={() => { setConfirmDiscard(false); setUndo(null); onDiscardDraft() }} className="flex-1 h-11 rounded-xl bg-rose-600 text-white text-sm font-semibold">捨棄草稿</button>
+                  </div>
+                </div>
+              ) : (
+                <button type="button" onClick={() => setConfirmDiscard(true)} className="text-[13px] font-medium text-text-3 min-h-[44px] px-2">
+                  捨棄草稿
+                </button>
+              )}
+            </div>
+          )}
         </div>
         </>)}
       </div>
 
       {/* 底部：組間休息＋完成存檔（固定）；高度量出來給上面留白 */}
       <div ref={barRef} className="fixed left-0 right-0 bottom-0 z-[61] pointer-events-none">
+        {!summary && undo && (
+          <div className="max-w-xl mx-auto px-3 mb-2 pointer-events-auto">
+            <div role="status" className="flex items-center gap-2 bg-ink-900 text-on-ink rounded-xl pl-3.5 pr-1.5 py-1.5 text-sm">
+              <span className="min-w-0 truncate">{undo.label}</span>
+              <button
+                type="button"
+                onClick={() => { onRowsChange(undo.rows); setUndo(null) }}
+                className="ml-auto shrink-0 h-10 px-3 rounded-lg font-semibold text-on-ink-accent"
+              >
+                復原
+              </button>
+            </div>
+          </div>
+        )}
         {!summary && (
           <div className="max-w-xl mx-auto px-3 pointer-events-auto">
             <RestTimer
@@ -821,7 +982,7 @@ export default function SessionLogger({
                 disabled={!canSave}
                 className="w-full h-[52px] rounded-xl bg-primary-600 text-white text-base font-semibold disabled:opacity-50"
               >
-                {submitting ? '存檔中…' : stats.progressDone === 0 ? '勾完至少一組才能存' : '完成訓練 · 存檔'}
+                {submitting ? '存檔中…' : !stats.anyDone ? '勾完至少一組才能存' : '完成訓練 · 存檔'}
               </button>
             )}
           </div>

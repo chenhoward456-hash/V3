@@ -21,6 +21,7 @@ import { getSerotoninRiskLevel } from './supplement-engine'
 import type { TrainingAdvice } from './ai-insights'
 import type { RecoveryAssessment } from './recovery-engine'
 import { getLocalDateStr } from './date-utils'
+import { recoveryLevel } from './recovery-level'
 
 // ═══════════════════════════════════════
 // Types
@@ -122,7 +123,7 @@ const MODE_CONFIG: Record<TrainingMode, ModeConfig> = {
     volumeAdjustment: 0,
     rpeRange: [7, 8],
     suggestedSets: '14-18 組',
-    clientMessage: '今天狀態不錯，照課表練就好',
+    clientMessage: '照課表練就好，專注動作品質、先別追 PR',
     suggestions: [
       '維持正常訓練量和強度',
       '專注在動作品質和控制',
@@ -518,23 +519,21 @@ export function getTrainingModeRecommendation(input: TrainingModeInput): Trainin
   }
 
   // --- Recovery Score ---
-  if (recovery >= 80) {
+  // 等級跟健康頁 badge／計畫頁準備度同一個函式（lib/recovery-level.ts，75／50／30）
+  const recoveryLvl = recoveryLevel(recovery)
+  if (recoveryLvl.level === 'optimal') {
     scores.high_volume += 25
     scores.high_intensity += 25
-    reasons.push({ signal: '恢復分數', emoji: '🟢', description: `恢復分數優秀（${recovery}/100），適合高強度或高容量訓練` })
-  } else if (recovery >= 65) {
-    scores.high_volume += 15
-    scores.high_intensity += 15
-    reasons.push({ signal: '恢復分數', emoji: '🔵', description: `恢復分數良好（${recovery}/100），可正常訓練` })
-  } else if (recovery >= 50) {
+    reasons.push({ signal: '恢復分數', emoji: '🟢', description: `${recoveryLvl.label}（恢復分數 ${recovery}/100），適合高強度或高容量訓練` })
+  } else if (recoveryLvl.level === 'good') {
     scores.moderate += 15
     scores.reduced_volume += 10
-    reasons.push({ signal: '恢復分數', emoji: '🟡', description: `恢復分數一般（${recovery}/100），建議控制訓練量` })
+    reasons.push({ signal: '恢復分數', emoji: '🟡', description: `${recoveryLvl.label}（恢復分數 ${recovery}/100），照課表練、避免過度追求 PR` })
   } else {
-    // 30-49
+    // struggling（30-49）；critical（<30）已在 Phase 1 攔截
     scores.reduced_volume += 25
     scores.active_recovery += 15
-    reasons.push({ signal: '恢復分數', emoji: '🟠', description: `恢復分數偏低（${recovery}/100），建議減量或主動恢復` })
+    reasons.push({ signal: '恢復分數', emoji: '🟠', description: `${recoveryLvl.label}（恢復分數 ${recovery}/100），建議減量或主動恢復` })
   }
 
   // --- Overtraining Risk (from recovery-engine) ---
@@ -842,10 +841,18 @@ export function getTrainingModeRecommendation(input: TrainingModeInput): Trainin
   // Phase 3: Select Winner
   // ───────────────────────────
 
-  let bestMode: TrainingMode = 'moderate'
-  let bestScore = scores.moderate
+  // 恢復等級是上限：沒到「狀態良好」不給「加量／挑戰重量」模式（否則會出現
+  // 「狀態一般」旁邊寫「今天恢復得很好，可以多做幾組」）；「恢復偏差」連「照課表練」也不給
+  const blockedByRecovery = new Set<TrainingMode>(
+    recoveryLvl.level === 'optimal' ? []
+      : recoveryLvl.level === 'good' ? ['high_volume', 'high_intensity']
+      : ['high_volume', 'high_intensity', 'moderate'],
+  )
+  let bestMode: TrainingMode = recoveryLvl.level === 'struggling' ? 'reduced_volume' : 'moderate'
+  let bestScore = scores[bestMode]
 
   for (const [mode, score] of Object.entries(scores) as [TrainingMode, number][]) {
+    if (blockedByRecovery.has(mode)) continue
     if (score > bestScore) {
       bestScore = score
       bestMode = mode
@@ -855,7 +862,10 @@ export function getTrainingModeRecommendation(input: TrainingModeInput): Trainin
   const config = MODE_CONFIG[bestMode]
 
   // Determine confidence
-  const sortedScores = Object.values(scores).sort((a, b) => b - a)
+  const sortedScores = (Object.entries(scores) as [TrainingMode, number][])
+    .filter(([m]) => !blockedByRecovery.has(m))
+    .map(([, v]) => v)
+    .sort((a, b) => b - a)
   const margin = sortedScores[0] - sortedScores[1]
   let confidence: 'high' | 'medium' | 'low' = 'medium'
   if (margin >= 20) confidence = 'high'

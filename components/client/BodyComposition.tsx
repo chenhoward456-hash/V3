@@ -9,6 +9,7 @@ import { projectWeightVerdict } from '@/lib/comp-projection'
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine } from 'recharts'
 import { useToast } from '@/components/ui/Toast'
 import { lineBindDeeplink } from '@/lib/line-links'
+import { computeWeightTrend } from '@/lib/weight-trend'
 
 interface BodyCompositionProps {
   latestBodyData: any
@@ -245,6 +246,9 @@ export default function BodyComposition({
       }
     })
   }, [bodyData])
+
+  // 7 天平均＋比上週：跟首頁同一個函式（lib/weight-trend.ts，日曆 7 天，不是「最近 7 筆」）
+  const weightTrend = useMemo(() => computeWeightTrend(bodyData ?? [], getLocalDateStr()), [bodyData])
 
   // 體重軌跡 vs 目標體重（含預測線）。有比賽日就用比賽日；沒有就用自訂目標日 target_date，
   // 讓「非比賽、自己設期限」的學員（例如純減脂到某天）也能看到到期日預測。
@@ -591,24 +595,11 @@ export default function BodyComposition({
 
         {/* Week-over-Week 體重比較 */}
         {(() => {
-          const now = new Date()
-          const dayOfWeek = now.getDay() || 7 // 1=Mon ... 7=Sun
-          const thisWeekStart = new Date(now)
-          thisWeekStart.setDate(now.getDate() - dayOfWeek + 1)
-          const thisWeekStartStr = thisWeekStart.toISOString().split('T')[0]
-          const lastWeekStart = new Date(thisWeekStart)
-          lastWeekStart.setDate(lastWeekStart.getDate() - 7)
-          const lastWeekStartStr = lastWeekStart.toISOString().split('T')[0]
-
-          const thisWeekWeights = (bodyData || []).filter((b: any) => b.date >= thisWeekStartStr && b.weight != null).map((b: any) => b.weight as number)
-          const lastWeekWeights = (bodyData || []).filter((b: any) => b.date >= lastWeekStartStr && b.date < thisWeekStartStr && b.weight != null).map((b: any) => b.weight as number)
-
-          if (thisWeekWeights.length < 3 || lastWeekWeights.length < 3) return null
-
-          const avg = (arr: number[]) => arr.reduce((a, b) => a + b, 0) / arr.length
-          const thisAvg = avg(thisWeekWeights)
-          const lastAvg = avg(lastWeekWeights)
-          const change = thisAvg - lastAvg
+          // 跟首頁「7 天平均／比上週」同一個函式（近 7 天 vs 前 7 天）；資料不足就不顯示這張
+          if (weightTrend.trend === 'insufficient' || weightTrend.avg7 == null || weightTrend.prevAvg7 == null || weightTrend.delta == null) return null
+          const thisAvg = weightTrend.avg7
+          const lastAvg = weightTrend.prevAvg7
+          const change = weightTrend.delta
           // Lower weight is generally the goal (cut) — green for decrease
           const isPositive = targetWeight != null ? (change < 0 === targetWeight < lastAvg) : change < 0
           return (
@@ -616,11 +607,11 @@ export default function BodyComposition({
               <p className="text-xs font-semibold text-gray-700 mb-2">Week-over-Week</p>
               <div className="flex items-center justify-between">
                 <div className="text-center">
-                  <p className="text-[11px] text-gray-400">上週均值</p>
+                  <p className="text-[11px] text-gray-400">前 7 天均值</p>
                   <p className="text-sm font-bold text-gray-700 tabular-nums">{lastAvg.toFixed(1)} kg</p>
                 </div>
                 <div className="text-center">
-                  <p className="text-[11px] text-gray-400">本週均值</p>
+                  <p className="text-[11px] text-gray-400">近 7 天均值</p>
                   <p className="text-sm font-bold text-gray-700 tabular-nums">{thisAvg.toFixed(1)} kg</p>
                 </div>
                 <div className="text-center">
@@ -876,15 +867,12 @@ export default function BodyComposition({
               })}
             </div>
             <div className="flex justify-between mt-4 text-xs text-gray-500">
-              <span>最新均值: <strong className="text-orange-600">{weightMAData[weightMAData.length - 1].ma7}kg</strong></span>
-              {weightMAData.length >= 8 && (
-                <span>
-                  vs 上週均: {(() => {
-                    const diff = weightMAData[weightMAData.length - 1].ma7 - weightMAData[Math.max(0, weightMAData.length - 8)].ma7
-                    return <strong className={`tabular-nums ${diff < 0 ? 'text-emerald-600' : diff > 0 ? 'text-rose-500' : 'text-gray-500'}`}>{diff > 0 ? '+' : ''}{diff.toFixed(1)}kg</strong>
-                  })()}
+              <span>近 7 天平均: <strong className="text-orange-600">{weightTrend.avg7 != null ? `${weightTrend.avg7}kg` : '—'}</strong></span>
+              <span>
+                vs 上週均: {weightTrend.delta != null
+                  ? <strong className={`tabular-nums ${weightTrend.delta < 0 ? 'text-emerald-600' : weightTrend.delta > 0 ? 'text-rose-500' : 'text-gray-500'}`}>{weightTrend.delta > 0 ? '+' : ''}{weightTrend.delta.toFixed(1)}kg</strong>
+                  : <strong className="text-gray-400">資料不足</strong>}
                 </span>
-              )}
             </div>
           </div>
         )}

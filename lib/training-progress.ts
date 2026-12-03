@@ -138,7 +138,15 @@ export function canonicalExercise(raw: string): string {
   return n || raw
 }
 
-export function computeTrainingProgress(sets: TrainingSetRow[], opts?: { now?: string }): TrainingProgress {
+export function computeTrainingProgress(
+  sets: TrainingSetRow[],
+  opts?: {
+    now?: string
+    /** 給了就只算這個範圍（含頭尾）的肌群組數——學員端傳 lib/week-range 的 thisWeekRange()（台北週一～今天），
+     *  跟「本週訓練 N 天」同一把尺；沒給維持舊行為（資料最後一天往前 7 天，cron 週報用） */
+    muscleGroupRange?: { start: string; end: string }
+  },
+): TrainingProgress {
   // 熱身組／計時動作不算 1RM、PR、訓練量、組數
   const rows = workingSetsOnly(sets).filter(s => s.date && s.exercise_name)
   const now = opts?.now ?? rows.reduce((m, s) => (s.date > m ? s.date : m), rows[0]?.date ?? '1970-01-01')
@@ -209,7 +217,10 @@ export function computeTrainingProgress(sets: TrainingSetRow[], opts?: { now?: s
   const thirtyStr = thirtyAgo.toISOString().slice(0, 10)
   for (const s of rows) {
     if (s.date >= thirtyStr) totalSets30d++
-    if (s.date >= sevenStr) {
+    const inMgRange = opts?.muscleGroupRange
+      ? s.date >= opts.muscleGroupRange.start && s.date <= opts.muscleGroupRange.end
+      : s.date >= sevenStr
+    if (inMgRange) {
       const g = inferMuscleGroup(s)
       mgCount.set(g, (mgCount.get(g) ?? 0) + 1)
     }

@@ -3,6 +3,8 @@
 import { memo, useMemo } from 'react'
 import { calcRecommendedStageWeight } from '@/lib/stage-weight'
 import { compoundLiftOf } from '@/lib/training-split'
+import { computeWeightTrend } from '@/lib/weight-trend'
+import { getLocalDateStr } from '@/lib/date-utils'
 
 interface CompletedItem {
   icon: string
@@ -164,26 +166,19 @@ function generateInsight(
       }
     }
 
-    // Weight trend
-    const sortedWeight = [...bodyData]
-      .filter(b => b.weight != null)
-      .sort((a, b) => a.date.localeCompare(b.date))
-    if (sortedWeight.length >= 4) {
-      const last4 = sortedWeight.slice(-4)
-      const weights = last4.map(b => b.weight!)
-      const allDown = weights.every((w, i) => i === 0 || w <= weights[i - 1])
-      const allUp = weights.every((w, i) => i === 0 || w >= weights[i - 1])
-      if (allDown && weights[0] - weights[3] >= 0.5) {
-        return {
-          message: `體重穩定下降中（${weights[0]}→${weights[3]}kg），趨勢正確`,
-          type: 'trend',
-        }
+    // Weight trend — 跟首頁／進度頁同一個函式（lib/weight-trend.ts：近 7 天 vs 前 7 天）。
+    // 以前看「最近 4 筆」，可能跨好幾個月，會跟引擎「停滯」同時出現；資料不足就不下結論
+    const wt = computeWeightTrend(bodyData, getLocalDateStr())
+    if (wt.trend === 'down' && wt.delta != null && wt.prevAvg7 != null) {
+      return {
+        message: `體重下降中（7 天平均 ${wt.prevAvg7}→${wt.avg7}kg），確認是否符合目標`,
+        type: 'trend',
       }
-      if (allUp && weights[3] - weights[0] >= 0.5) {
-        return {
-          message: `體重連續上升（${weights[0]}→${weights[3]}kg），確認是否符合目標`,
-          type: 'trend',
-        }
+    }
+    if (wt.trend === 'up' && wt.delta != null && wt.prevAvg7 != null) {
+      return {
+        message: `體重上升中（7 天平均 ${wt.prevAvg7}→${wt.avg7}kg），確認是否符合目標`,
+        type: 'trend',
       }
     }
   }

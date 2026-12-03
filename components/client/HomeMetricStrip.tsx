@@ -1,4 +1,5 @@
 import { useMemo } from 'react'
+import { computeWeightTrend } from '@/lib/weight-trend'
 
 interface HomeMetricStripProps {
   showWeight?: boolean
@@ -24,7 +25,6 @@ interface HomeMetricStripProps {
  */
 const DAY = 86400000
 const dnum = (d: string) => Date.parse(d + 'T00:00:00Z')
-const avg = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length
 const STREAK_SHOW_MIN = 3
 
 export default function HomeMetricStrip({
@@ -44,11 +44,11 @@ export default function HomeMetricStrip({
     const pts = weights
       .filter(p => Number.isFinite(p.weight) && dnum(p.date) <= t && t - dnum(p.date) <= 27 * DAY)
       .sort((a, b) => a.date.localeCompare(b.date))
-    const thisWeek = pts.filter(p => t - dnum(p.date) <= 6 * DAY).map(p => p.weight)
-    if (!thisWeek.length) return null
-    const lastWeek = pts.filter(p => t - dnum(p.date) > 6 * DAY && t - dnum(p.date) <= 13 * DAY).map(p => p.weight)
-    const now = avg(thisWeek)
-    const delta = lastWeek.length ? now - avg(lastWeek) : null
+    // 7 天平均＋比上週：跟進度頁同一個函式（lib/weight-trend.ts）；資料不足就不給「比上週」
+    const tr = computeWeightTrend(weights, today)
+    if (tr.avg7 == null) return null
+    const now = tr.avg7
+    const delta = tr.delta
     let path: string | null = null
     if (pts.length >= 3) {
       const W = 160, H = 36

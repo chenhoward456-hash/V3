@@ -5,6 +5,9 @@ import type { NutritionSuggestion } from '@/lib/nutrition-engine'
 interface SystemActionsProps {
   suggestion: NutritionSuggestion | null
   prepPhase?: string | null
+  /** 教練鎖定（coach_macro_override 存在，或 auto_adjust_enabled 關）：系統不會自動調 macros，
+   *  就不能寫「系統根據你的體重趨勢微調了熱量…」（引擎建議的 delta 不會被套用） */
+  coachLocked?: boolean
 }
 
 interface ActionItem {
@@ -12,7 +15,7 @@ interface ActionItem {
   type: 'adjustment' | 'info' | 'warning'
 }
 
-export default function SystemActions({ suggestion, prepPhase }: SystemActionsProps) {
+export default function SystemActions({ suggestion, prepPhase, coachLocked = false }: SystemActionsProps) {
   // 資料不足時 API 回的是只有 5 個欄位的簡化版（沒有 deltas／geneticCorrections…），
   // 這區本來就沒東西可講；直接讀會 TypeError（2026-09-26 掃 9 位學員頁，5 位這區整塊掛掉）
   if (!suggestion || suggestion.status === 'insufficient_data') return null
@@ -20,8 +23,10 @@ export default function SystemActions({ suggestion, prepPhase }: SystemActionsPr
   const actions: ActionItem[] = []
   const s = suggestion
 
-  // 1. 營養目標調整
-  if (s.caloriesDelta !== 0 || s.carbsDelta !== 0 || s.fatDelta !== 0 || s.proteinDelta !== 0) {
+  // 1. 營養目標調整（教練鎖定時引擎的 delta 不會套用 → 不講「系統微調了」）
+  if (coachLocked) {
+    // 不顯示調整句；「教練已手動設定」由飲食頁／首頁的狀態行講
+  } else if (s.caloriesDelta !== 0 || s.carbsDelta !== 0 || s.fatDelta !== 0 || s.proteinDelta !== 0) {
     const parts: string[] = []
     if (s.caloriesDelta !== 0) parts.push(`熱量 ${s.caloriesDelta > 0 ? '+' : ''}${s.caloriesDelta} kcal`)
     if (s.carbsDelta !== 0) parts.push(`碳水 ${s.carbsDelta > 0 ? '+' : ''}${s.carbsDelta}g`)

@@ -21,6 +21,8 @@
  *   - Nature 2025 Scientific Reports: 主觀+客觀整合 > 單一來源
  */
 
+import { recoveryLevel, recoveryLevelOf } from './recovery-level'
+
 // ═══════════════════════════════════════
 // Types
 // ═══════════════════════════════════════
@@ -157,10 +159,8 @@ function clamp(v: number, min: number, max: number): number {
 }
 
 function scoreToState(score: number): RecoveryState {
-  if (score >= 75) return 'optimal'
-  if (score >= 50) return 'good'
-  if (score >= 30) return 'struggling'
-  return 'critical'
+  // 與 lib/recovery-level.ts 同一把尺（75／50／30）
+  return recoveryLevelOf(score)
 }
 
 /** 計算基線 mean + SD + SWC (Smallest Worthwhile Change) */
@@ -406,6 +406,7 @@ function assessMetabolicRecovery(
   }
 
   // 減脂持續時間 → 代謝適應程度 (Trexler 2014)
+  // 只在減脂／備賽減脂階段才算：休賽／增肌期傳進來的 dietDurationWeeks 應為 null（見 lib/recovery-input.ts）
   const weeks = dietDurationWeeks ?? 0
   if (weeks >= 12) { score -= 25; signals.push(`減脂已 ${weeks} 週，代謝適應風險高`) }
   else if (weeks >= 8) { score -= 15; signals.push(`減脂 ${weeks} 週，注意代謝適應`) }
@@ -997,27 +998,16 @@ export interface TrainingAdvice {
 export function getTrainingAdviceFromRecovery(assessment: RecoveryAssessment): TrainingAdvice {
   const { score, reasons } = assessment
 
-  let recommendedIntensity: TrainingAdvice['recommendedIntensity']
-  let suggestion: string
-
-  if (score >= 75) {
-    recommendedIntensity = 'high'
-    suggestion = '恢復狀態良好，可以進行高強度訓練。建議挑戰新的 PR 或增加訓練量。'
-  } else if (score >= 50) {
-    recommendedIntensity = 'moderate'
-    suggestion = '恢復狀態一般，建議維持正常訓練強度。避免過度追求 PR，專注在動作品質。'
-  } else if (score >= 30) {
-    recommendedIntensity = 'low'
-    suggestion = '恢復狀態偏差，建議降低訓練強度。可以做輕量訓練或主動恢復（散步、伸展）。'
-  } else {
-    recommendedIntensity = 'rest'
-    suggestion = '身體需要休息。建議今天安排完全休息日，專注睡眠和營養補充。'
-  }
+  // 強度／建議句一律由同一個等級函式推（跟健康頁 badge、計畫頁準備度同一把尺）
+  const lvl = recoveryLevel(score)
+  const recommendedIntensity: TrainingAdvice['recommendedIntensity'] = lvl.intensity
+  let suggestion: string = lvl.suggestion
 
   // 加入過度訓練警告
   if (assessment.overtrainingRisk.riskLevel === 'very_high') {
+    // 不再把 recommendedIntensity 硬降成 low（會跟分數等級打架）；very_high 的 score 已 ×0.55，
+    // 訓練模式引擎也會強制 deload，這裡只加警告句
     suggestion += ' ⚠️ 過度訓練風險極高，強烈建議安排 deload。'
-    if (recommendedIntensity !== 'rest') recommendedIntensity = 'low'
   } else if (assessment.overtrainingRisk.riskLevel === 'high') {
     suggestion += ' 注意：過度訓練風險偏高，考慮減量。'
   }

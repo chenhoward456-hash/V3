@@ -128,10 +128,10 @@ describe('TodayWorkout 正式站課表（週三軟排程 D3）', () => {
     expect(screen.getByRole('button', { name: '拉·週五' })).toBeInTheDocument()
   })
 
-  it('主卡組數 27（計時的 90/90 呼吸不算組），跟記組畫面「0 / 27 組」一致；動作仍是 8 個', () => {
+  it('主卡組數 27（計時的 90/90 呼吸不算組），跟記組畫面「0 / 27 組」一致；動作數也排除計時暖身 → 7 個', () => {
     renderProd('2026-12-02')
     const stat = (label: string) => screen.getByText(label, { selector: 'span' }).previousElementSibling
-    expect(stat('動作')).toHaveTextContent(/^8$/)
+    expect(stat('動作')).toHaveTextContent(/^7$/)
     expect(stat('組')).toHaveTextContent(/^27$/)
     // 預估時間仍把那 5 分鐘呼吸算進去（28 列 × 3.2 ≈ 90）
     expect(stat('分鐘')).toHaveTextContent(/^~90$/)

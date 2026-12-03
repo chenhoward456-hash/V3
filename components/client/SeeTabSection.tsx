@@ -106,6 +106,7 @@ export default function SeeTabSection({ c, clientData, isFree, latestBodyData, n
             <SystemActions
               suggestion={nutritionEngineSuggestion}
               prepPhase={c.prep_phase as string | null}
+              coachLocked={!!c.coach_macro_override || !c.auto_adjust_enabled}
             />
           </SectionErrorBoundary>
 

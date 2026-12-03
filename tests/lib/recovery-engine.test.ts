@@ -1017,16 +1017,17 @@ describe('getTrainingAdviceFromRecovery', () => {
     expect(advice.recoveryScore).toBe(20)
   })
 
-  it('overrides to low intensity when overtraining risk is very_high', () => {
+  it('very_high overtraining risk: intensity stays on the score level (single source), only adds deload warning', () => {
+    // 2026-12 走查：intensity 一律由 recoveryLevel(score) 推，跟健康頁 badge 同一把尺。
+    // very_high 時 generateRecoveryAssessment 已把分數 ×0.55，訓練模式引擎也會強制 deload。
     const advice = getTrainingAdviceFromRecovery(
       makeAssessment({
-        score: 80,
+        score: 52,
         overtrainingRisk: { acwr: 1.8, monotony: 2.5, strain: 7000, riskLevel: 'very_high', reasons: ['test'] },
       }),
     )
 
-    // Even with high score, very_high risk should cap at 'low'
-    expect(advice.recommendedIntensity).toBe('low')
+    expect(advice.recommendedIntensity).toBe('moderate')
     expect(advice.suggestion).toContain('deload')
   })
 

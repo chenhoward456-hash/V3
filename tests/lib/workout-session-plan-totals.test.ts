@@ -16,7 +16,7 @@ const D3 = [
 
 describe('planSetTotals：主卡組數跟記組畫面同一把尺', () => {
   it('D3：正式組 27（計時不算）；含計時 28 列（給預估時間）', () => {
-    expect(planSetTotals(D3)).toEqual({ workSets: 27, allSets: 28 })
+    expect(planSetTotals(D3)).toMatchObject({ workSets: 27, allSets: 28, mainExercises: 7 })
   })
 
   it('跟記組畫面 sessionStats(rowsFromPlan(...)).total 一樣', () => {
@@ -25,10 +25,10 @@ describe('planSetTotals：主卡組數跟記組畫面同一把尺', () => {
   })
 
   it('組數欄寫時間（「5分鐘」）也是計時、不算組', () => {
-    expect(planSetTotals([{ name: 'Posing', sets: '5分鐘' }, { name: '臥推', sets: '3', reps: '5' }])).toEqual({ workSets: 3, allSets: 4 })
+    expect(planSetTotals([{ name: 'Posing', sets: '5分鐘' }, { name: '臥推', sets: '3', reps: '5' }])).toMatchObject({ workSets: 3, allSets: 4, mainExercises: 1 })
   })
 
   it('沒動作 → 0', () => {
-    expect(planSetTotals([])).toEqual({ workSets: 0, allSets: 0 })
+    expect(planSetTotals([])).toMatchObject({ workSets: 0, allSets: 0, mainExercises: 0 })
   })
 })
