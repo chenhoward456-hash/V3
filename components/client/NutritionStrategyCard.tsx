@@ -27,6 +27,8 @@ interface NutritionStrategyCardProps {
   isTrainingDay?: boolean
   /** Peak Week 當日計畫（理由改講 Peak Week） */
   isPeak?: boolean
+  /** 教練鎖定（coach_macro_override 存在，或 auto_adjust_enabled 關）：不能寫「系統已自動調整」 */
+  coachLocked?: boolean
 }
 
 /** 「每日熱量目標」那一行：今天目標跟基準不同就講清楚為什麼 */
@@ -53,6 +55,7 @@ export default function NutritionStrategyCard({
   todayCalories,
   isTrainingDay,
   isPeak,
+  coachLocked = false,
 }: NutritionStrategyCardProps) {
   const [showDetails, setShowDetails] = useState(false)
 
@@ -128,14 +131,16 @@ export default function NutritionStrategyCard({
   if (weeklyAdjustmentCount > 0) {
     strategies.push({
       key: 'tdee',
-      text: `TDEE 已自動校正 ${weeklyAdjustmentCount} 次`,
+      text: coachLocked
+        ? `每天消耗熱量（TDEE）系統估算過 ${weeklyAdjustmentCount} 次（目前教練手動設定，不自動套用）`
+        : `每天消耗熱量（TDEE）已自動校正 ${weeklyAdjustmentCount} 次`,
     })
   }
 
   if (hasGeneProtection) {
     strategies.push({
       key: 'gene',
-      text: `休息日碳水下限保護（基因：${client.gene_depression_risk} 型）`,
+      text: `休息日碳水不壓太低（你的血清素相關基因屬 ${client.gene_depression_risk} 型，碳水太低容易情緒差）`,
     })
   }
 
@@ -202,7 +207,9 @@ export default function NutritionStrategyCard({
             {hasCarbCycling && (
               <p>
                 <span className="font-medium text-gray-700">碳循環：</span>
-                訓練日提供較多碳水以支持運動表現和恢復；休息日降低碳水以增加脂肪氧化。
+                訓練日提供較多碳水以支持運動表現和恢復；{client.goal_type === 'cut'
+                  ? '休息日降低碳水以增加脂肪氧化。'
+                  : '休息日活動量低，碳水少一點，避免多出來的熱量變成脂肪。'}
               </p>
             )}
             {client.calories_target && client.protein_target && (
@@ -214,19 +221,23 @@ export default function NutritionStrategyCard({
             {hasGeneProtection && (
               <p>
                 <span className="font-medium text-gray-700">基因保護：</span>
-                你的 5-HTTLPR 基因型為 {client.gene_depression_risk}，系統已自動提高休息日碳水下限以維護血清素合成。
+                你的血清素轉運基因（5-HTTLPR）是 {client.gene_depression_risk} 型，所以休息日碳水下限設得比較高，幫助大腦合成血清素（跟情緒、睡眠有關）。
               </p>
             )}
             {weeklyAdjustmentCount > 0 && (
               <p>
                 <span className="font-medium text-gray-700">TDEE 校正：</span>
-                根據你過去的體重趨勢和飲食記錄，系統已自動校正 {weeklyAdjustmentCount} 次，讓熱量目標更貼近你的實際代謝率。
+                {coachLocked
+                  ? `系統根據你的體重趨勢和飲食記錄估算過 ${weeklyAdjustmentCount} 次每天消耗熱量；目前熱量由教練手動設定，估算只當參考、不會自己改你的目標。`
+                  : `根據你過去的體重趨勢和飲食記錄，系統已自動校正 ${weeklyAdjustmentCount} 次，讓熱量目標更貼近你的實際代謝率。`}
               </p>
             )}
             {hasLabModifiers && (
               <p>
                 <span className="font-medium text-gray-700">血檢調整：</span>
-                根據你的血液檢測結果，系統已自動調整部分巨量營養素比例。
+                {coachLocked
+                  ? '系統根據你的血液檢測結果算出建議調整；目前熱量由教練手動設定，建議只給教練參考。'
+                  : '根據你的血液檢測結果，系統已自動調整部分巨量營養素比例。'}
               </p>
             )}
           </div>

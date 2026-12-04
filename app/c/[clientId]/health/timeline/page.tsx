@@ -15,12 +15,20 @@ import {
   LAB_THRESHOLDS,
 } from '@/utils/labStatus'
 import { MODE_LABELS, MODE_EMOJIS, MODE_DESCRIPTIONS, type ClientMode } from '@/lib/client-mode'
-import { calculateHealthScore } from '@/lib/health-score-engine'
+import { calculateHealthScore, healthScoreInputsLast7 } from '@/lib/health-score-engine'
+import { getTaiwanDate } from '@/lib/date-utils'
 
 interface LabPoint {
   date: string
   value: number
+  unit?: string | null
   coach_interpretation?: string | null
+}
+
+/** 大數字（≥100，例如睪固酮 626.72）取整數；小數字照原值（TSH 2.93、肌酸酐 1.23） */
+function formatLabValue(v: number): string {
+  if (!Number.isFinite(v)) return String(v)
+  return Math.abs(v) >= 100 ? String(Math.round(v)) : String(Math.round(v * 100) / 100)
 }
 
 interface LabRow {
@@ -72,7 +80,11 @@ const CATEGORIES: Array<{ title: string; subtitle: string; tests: string[] }> = 
   },
 ]
 
-function StatusDot({ status }: { status: 'normal' | 'attention' | 'alert' }) {
+function StatusDot({ status, belowOptimal = false }: { status: 'normal' | 'attention' | 'alert'; belowOptimal?: boolean }) {
+  // 正常但還沒到最佳（「可優化」）→ 空心綠圈：仍是正常（不跟「注意」的黃燈搶語意），但跟「最佳」的實心綠點分得出來
+  if (status === 'normal' && belowOptimal) {
+    return <span className="inline-block w-2.5 h-2.5 rounded-full border-2 border-emerald-500 bg-white" aria-label="正常，可再優化" />
+  }
   const color =
     status === 'normal' ? 'bg-emerald-500'
     : status === 'attention' ? 'bg-amber-500'
@@ -100,6 +112,8 @@ function LabCard({
   const hasData = history.length > 0
   const latest = hasData ? history[history.length - 1] : null
   const prev = history.length >= 2 ? history[history.length - 2] : null
+  // 單位：取最新一筆有寫單位的（有些舊資料單位是空的）
+  const unit = [...history].reverse().find(p => p.unit && p.unit.trim())?.unit ?? null
 
   const status = latest
     ? calculateLabStatus(testName, latest.value, gender)
@@ -123,7 +137,7 @@ function LabCard({
     <div className="bg-white rounded-xl border border-slate-200 p-4 transition-colors">
       <div className="flex items-start justify-between mb-2">
         <div className="flex items-center gap-2 min-w-0">
-          <StatusDot status={status} />
+          <StatusDot status={status} belowOptimal={hasData && !inOptimal && !!optimalText} />
           <div className="font-medium text-gray-900 truncate">{testName}</div>
         </div>
         {/* 「最佳」只在「狀態正常 + 該指標真的有定義最佳區間」時掛。
@@ -146,11 +160,9 @@ function LabCard({
           <div className="flex items-baseline justify-between mb-1">
             <div className="flex items-baseline gap-1">
               <span className="text-2xl font-semibold text-gray-900 tabular-nums">
-                {latest!.value}
+                {formatLabValue(latest!.value)}
               </span>
-              <span className="text-xs text-gray-500">
-                {/* unit 從 LabRow 取，這裡 history 簡化沒帶 unit；先省略 */}
-              </span>
+              {unit && <span className="text-xs text-gray-500">{unit}</span>}
             </div>
             <div className="flex items-center gap-1 text-xs text-gray-500">
               <TrendArrow change={changePercent} />
@@ -160,6 +172,8 @@ function LabCard({
             </div>
           </div>
 
+          {/* 只有 1 筆就不畫趨勢線（一個點畫不出趨勢，還佔一整塊高度） */}
+          {history.length >= 2 && (
           <div className="h-10 -mx-1">
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={history} margin={{ top: 4, right: 4, bottom: 0, left: 4 }}>
@@ -176,11 +190,12 @@ function LabCard({
                   labelFormatter={(_, payload) =>
                     payload?.[0]?.payload?.date ?? ''
                   }
-                  formatter={(value) => [String(value), testName] as [string, string]}
+                  formatter={(value) => [`${formatLabValue(Number(value))}${unit ? ` ${unit}` : ''}`, testName] as [string, string]}
                 />
               </LineChart>
             </ResponsiveContainer>
           </div>
+          )}
 
           <div className="mt-2 text-[11px] text-gray-500 flex items-center justify-between">
             <span>
@@ -363,25 +378,18 @@ export default function HealthTimelinePage() {
   const healthScore = useMemo(() => {
     if (!data) return null
     try {
-      const wellness = (data.wellness || []) as Array<{
-        sleep_quality: number | null; energy_level: number | null; mood: number | null
-        cognitive_clarity?: number | null; stress_level?: number | null
-        wearable_sleep_score?: number | null; device_recovery_score?: number | null
-        hrv?: number | null; resting_hr?: number | null
-      }>
-      const nutrition = (data.nutritionLogs || []) as Array<{ compliant: boolean | null }>
-      const training = (data.trainingLogs || []) as Array<{ training_type: string; rpe?: number | null }>
-      const recentLogs = (data.recentLogs || []) as Array<{ taken?: boolean; completed?: boolean }>
-      // 簡單估算近 7 天補品打卡率（compat: taken 或 completed 都吃）
-      const recent7 = recentLogs.slice(-50)
-      const supplementRate = recent7.length > 0
-        ? recent7.filter(l => l.taken === true || l.completed === true).length / recent7.length
-        : 0.8 // 預設 80% 避免完全沒打卡時拖低分數
+      // 近 7 個日曆天（台灣日），不是「最近 7 筆」；沒資料的支柱不給預設分（第八輪走查 A3）
+      const last7 = healthScoreInputsLast7({
+        today: getTaiwanDate(),
+        wellness: (data.wellness || []) as Array<Record<string, any>>,
+        nutrition: (data.nutritionLogs || []) as Array<Record<string, any>>,
+        training: (data.trainingLogs || []) as Array<Record<string, any>>,
+        supplementLogs: (data.recentLogs || []) as Array<Record<string, any>>,
+        caloriesTarget: (client?.calories_target as number | null) ?? null,
+        proteinTarget: (client?.protein_target as number | null) ?? null,
+      })
       return calculateHealthScore({
-        wellnessLast7: wellness.slice(-7),
-        nutritionLast7: nutrition.slice(-7),
-        trainingLast7: training.slice(-7),
-        supplementComplianceRate: supplementRate,
+        ...last7,
         // 稽核 E24：帶名稱／數值／日期，讓引擎每項只取最新一筆並重算狀態
         labResults: labs.map(l => ({ status: (l.status as string) ?? 'normal', test_name: l.test_name, value: l.value, date: l.date })),
         gender: (client?.gender as string) ?? null,
@@ -402,6 +410,7 @@ export default function HealthTimelinePage() {
       arr.push({
         date: r.date,
         value: Number(r.value),
+        unit: r.unit ?? null,
         coach_interpretation: r.coach_interpretation ?? null,
       })
       map.set(r.test_name, arr)
@@ -554,46 +563,57 @@ export default function HealthTimelinePage() {
           )
         })()}
 
-        {/* Health Score（整體健康分數）*/}
+        {/* Health Score（整體健康分數）
+            第八輪走查 A3：沒資料的支柱顯示「沒記錄」、不算進總分；有資料的支柱 < 3 個就不給總分與等級（免得一個假的 D 嚇人） */}
         {healthScore && (
           <div className="mb-6 bg-white border border-slate-200 rounded-2xl p-5">
             <div className="flex items-center justify-between gap-4 mb-3">
-              <div>
+              <div className="min-w-0">
                 <div className="text-xs font-medium text-slate-600 mb-0.5">整體健康分數</div>
-                <div className="text-[11px] text-gray-500">睡眠 + 營養 + 訓練 + 補品 + 血檢 加權</div>
-              </div>
-              <div className="text-right">
-                <div className="text-4xl sm:text-5xl font-bold text-gray-900 leading-none tabular-nums">
-                  {Math.round(healthScore.total)}
-                  <span className="text-base font-medium text-gray-400 ml-1">/100</span>
-                </div>
-                <div className={`text-xs font-medium mt-0.5 ${
-                  healthScore.grade === 'A' ? 'text-emerald-700' :
-                  healthScore.grade === 'B' ? 'text-primary-700' :
-                  healthScore.grade === 'C' ? 'text-amber-700' : 'text-rose-700'
-                }`}>
-                  Grade {healthScore.grade}
+                <div className="text-[11px] text-gray-500">
+                  {healthScore.enoughData
+                    ? '近 7 天有記錄的項目＋血檢 加權'
+                    : '近 7 天記錄太少，先不算總分；下面是有記錄的項目'}
                 </div>
               </div>
+              {healthScore.enoughData && (
+                <div className="text-right shrink-0">
+                  <div className="text-4xl sm:text-5xl font-bold text-gray-900 leading-none tabular-nums">
+                    {Math.round(healthScore.total)}
+                    <span className="text-base font-medium text-gray-400 ml-1">/100</span>
+                  </div>
+                  <div className={`text-xs font-medium mt-0.5 ${
+                    healthScore.grade === 'A' ? 'text-emerald-700' :
+                    healthScore.grade === 'B' ? 'text-primary-700' :
+                    healthScore.grade === 'C' ? 'text-amber-700' : 'text-rose-700'
+                  }`}>
+                    等級 {healthScore.grade}
+                  </div>
+                </div>
+              )}
             </div>
-            {/* Pillar 細項 */}
-            <div className="grid grid-cols-5 gap-1.5">
+            {/* 支柱細項：手機 3＋2 兩排，避免 5 欄擠到字斷行 */}
+            <div className="grid grid-cols-3 sm:grid-cols-5 gap-1.5">
               {healthScore.pillars.map(p => (
                 <div key={p.pillar} className="text-center bg-white rounded-lg p-2 border border-slate-200">
                   <div className="text-base sm:text-lg">{p.emoji}</div>
-                  <div className="text-[11px] text-gray-500 mt-0.5">{p.label}</div>
-                  <div className={`text-sm font-semibold mt-0.5 ${
-                    p.score >= 80 ? 'text-emerald-700' :
-                    p.score >= 65 ? 'text-primary-700' :
-                    p.score >= 50 ? 'text-amber-700' : 'text-rose-700'
-                  }`}>
-                    {Math.round(p.score)}
-                  </div>
+                  <div className="text-[11px] text-gray-500 mt-0.5 whitespace-nowrap">{p.label}</div>
+                  {p.hasData ? (
+                    <div className={`text-sm font-semibold mt-0.5 tabular-nums ${
+                      p.score >= 80 ? 'text-emerald-700' :
+                      p.score >= 65 ? 'text-primary-700' :
+                      p.score >= 50 ? 'text-amber-700' : 'text-rose-700'
+                    }`}>
+                      {Math.round(p.score)}
+                    </div>
+                  ) : (
+                    <div className="text-[11px] text-gray-400 mt-1">沒記錄</div>
+                  )}
                 </div>
               ))}
             </div>
             {/* 血檢加減分提示 */}
-            {(healthScore.labPenalty !== 0 || healthScore.labBonus > 0) && (
+            {healthScore.enoughData && (healthScore.labPenalty !== 0 || healthScore.labBonus > 0) && (
               <div className="mt-2 text-[11px] text-gray-600">
                 血檢調整：
                 {healthScore.labBonus > 0 && <span className="text-emerald-700 ml-1">+{healthScore.labBonus.toFixed(1)}</span>}
@@ -692,7 +712,7 @@ export default function HealthTimelinePage() {
                 </div>
                 <button
                   onClick={() => setShowFindingsDetail(s => !s)}
-                  className={`text-xs px-2 py-1 rounded hover:opacity-80 ${
+                  className={`text-xs px-2 py-1 rounded hover:opacity-80 whitespace-nowrap shrink-0 ${
                     findingsData.counts.critical > 0
                       ? 'bg-rose-100 text-rose-800'
                       : 'bg-amber-100 text-amber-800'
@@ -889,7 +909,7 @@ export default function HealthTimelinePage() {
             onToggle={(e) => setSuppsOpen((e.currentTarget as HTMLDetailsElement).open)}
           >
             <summary className="cursor-pointer text-base font-semibold text-gray-900 mb-3 list-none [&::-webkit-details-marker]:hidden">
-              💊 補品 Protocol 演進（展開）
+              💊 補品調整紀錄（展開）
             </summary>
 
             {/* Active */}

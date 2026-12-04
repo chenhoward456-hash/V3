@@ -116,6 +116,8 @@ export default function LogMealSheet({ onClose, eaten, target, onSubmitMeal, onS
   const [mode, setMode] = useState<'meal' | 'rough'>('meal')
   const [saving, setSaving] = useState(false)
   const [added, setAdded] = useState<SheetFood[]>([])
+  const requestCloseRef = useRef<() => void>(() => onClose())
+  const [confirmDiscard, setConfirmDiscard] = useState(false)
   const addedSeq = useRef(0)
   const [editReq, setEditReq] = useState<FoodEditRequest | null>(null)
   /** null＝現在；改了＝HH:MM */
@@ -144,7 +146,7 @@ export default function LogMealSheet({ onClose, eaten, target, onSubmitMeal, onS
   useEffect(() => {
     const prev = document.body.style.overflow
     document.body.style.overflow = 'hidden'
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') requestCloseRef.current() }
     window.addEventListener('keydown', onKey)
     // ⚠️ 不要 autofocus 數字欄：手機鍵盤一跳出來就蓋住搜尋框和常用餐（2026-11-30 實測 390 寬）
     return () => {
@@ -260,6 +262,15 @@ export default function LogMealSheet({ onClose, eaten, target, onSubmitMeal, onS
     carbs: r1(r1(meal.carbs) - foodSum.carbs),
     fat: r1(r1(meal.fat) - foodSum.fat),
   }
+  // 取消／點背景／Esc：已經填了東西就先就地問一次，不要直接丟掉（第七輪 3-5）
+  // 不用系統跳框（E4：nutrition 元件一律就地確認）
+  const dirty = hasMeal || added.length > 0
+  const requestClose = () => {
+    if (dirty && !confirmDiscard) { setConfirmDiscard(true); return }
+    onClose()
+  }
+  useEffect(() => { requestCloseRef.current = requestClose })
+
   const shortOfFoods = added.length > 0 && (diff.protein < 0 || diff.carbs < 0 || diff.fat < 0)
   const resetToFoods = () =>
     setVals({
@@ -312,7 +323,7 @@ export default function LogMealSheet({ onClose, eaten, target, onSubmitMeal, onS
   if (typeof document === 'undefined') return null
   return createPortal(
     <div className="fixed inset-0 z-[70]" role="dialog" aria-modal="true" aria-label="記一餐">
-      <button type="button" aria-label="關閉" onClick={onClose} className="absolute inset-0 bg-ink-900/55" />
+      <button type="button" aria-label="關閉" onClick={requestClose} className="absolute inset-0 bg-ink-900/55" />
       <div
         className="absolute left-0 right-0 bottom-0 bg-white rounded-t-[22px] px-4 pt-2 max-h-[92vh] overflow-y-auto"
         style={{ paddingBottom: 'calc(env(safe-area-inset-bottom) + 24px)' }}
@@ -321,8 +332,15 @@ export default function LogMealSheet({ onClose, eaten, target, onSubmitMeal, onS
           <div className="w-[38px] h-[5px] rounded bg-slate-300 mx-auto mb-3" aria-hidden="true" />
           <div className="flex justify-between items-center mb-3">
             <h2 className="text-xl font-bold text-slate-900">{mode === 'meal' ? '記一餐' : '大概吃了多少？'}</h2>
-            <button type="button" onClick={onClose} className="text-[15px] font-medium text-primary-600 min-h-[44px] px-1">取消</button>
+            <button type="button" onClick={requestClose} className="text-[15px] font-medium text-primary-600 min-h-[44px] px-1">取消</button>
           </div>
+          {confirmDiscard && (
+            <div role="alert" className="flex items-center gap-2 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 mb-3">
+              <span className="flex-1 text-sm text-amber-800">這餐還沒記下來，要放棄嗎？</span>
+              <button type="button" onClick={() => setConfirmDiscard(false)} className="h-9 px-3 text-sm font-medium text-slate-700 shrink-0">繼續記</button>
+              <button type="button" onClick={onClose} className="h-9 px-3 rounded-lg bg-white border border-amber-300 text-sm font-semibold text-amber-800 shrink-0">放棄</button>
+            </div>
+          )}
 
           {mode === 'meal' ? (
             <>
@@ -406,7 +424,8 @@ export default function LogMealSheet({ onClose, eaten, target, onSubmitMeal, onS
                 </ul>
               )}
               {rows.map((row, i) => {
-                const g = gap(row.key)
+                // 已吃＋這餐之後還差多少：跟下面「記完還差」同一個數字（第七輪 3-4）
+                const g = gapAfter(row.key)
                 return (
                   <div key={row.key} className={`flex items-center gap-2 py-3 ${i < rows.length - 1 ? 'border-b border-slate-100' : ''}`}>
                     <label htmlFor={`meal-${row.key}`} className="w-[64px] shrink-0 font-semibold text-slate-900 leading-tight">
@@ -432,7 +451,7 @@ export default function LogMealSheet({ onClose, eaten, target, onSubmitMeal, onS
                     <button type="button" aria-label={`${row.label}加 ${row.step}`} onClick={() => set(row.key, n(row.key) + row.step)} className="w-10 h-11 rounded-[10px] bg-page text-xl font-semibold text-primary-600 shrink-0">＋</button>
                     <div className="flex gap-1 shrink-0">
                       {row.quick.map(q => (
-                        <button key={q} type="button" onClick={() => set(row.key, n(row.key) + q)} className="h-11 px-2 rounded-lg bg-primary-50 text-primary-700 text-[13px] font-semibold tabular-nums">+{q}</button>
+                        <button key={q} type="button" onClick={() => set(row.key, n(row.key) + q)} className="h-11 w-[42px] rounded-lg bg-primary-50 text-primary-700 text-[13px] font-semibold tabular-nums">+{q}</button>
                       ))}
                     </div>
                   </div>

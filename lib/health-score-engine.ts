@@ -24,9 +24,11 @@ import { DAY_MS } from '@/lib/date-utils'
 export interface HealthPillarScore {
   pillar: 'sleep' | 'wellness' | 'nutrition' | 'training' | 'supplement'
   label: string
-  score: number   // 0–100
+  score: number   // 0–100（hasData=false 時只是佔位，不要顯示成分數）
   emoji: string
   detail: string
+  /** 這個支柱近 7 天有沒有真的資料。沒資料 → 不算進總分、畫面顯示「沒記錄」（第八輪走查 A3） */
+  hasData: boolean
 }
 
 export interface HealthScore {
@@ -37,6 +39,8 @@ export interface HealthScore {
   labBonus: number         // 0-10，血檢全正常 / 優秀行為獎勵（不會為負值）
   daysInCycle: number | null     // 本季第幾天（1-90）
   daysUntilBloodTest: number | null  // 距下次血檢（季末）
+  /** 有資料的支柱 ≥ 3 個才算得出有意義的總分；不足時畫面不顯示總分與等級 */
+  enoughData: boolean
 }
 
 export interface HealthScoreInput {
@@ -52,9 +56,11 @@ export interface HealthScoreInput {
     hrv?: number | null
     resting_hr?: number | null
   }>
+  /** compliant 為 null（新記餐流程不寫）的天不算進分母；呼叫端可先用熱量/蛋白自己補判 */
   nutritionLast7: Array<{ compliant: boolean | null }>
   trainingLast7: Array<{ training_type: string; rpe?: number | null }>
-  supplementComplianceRate: number   // 0–1（週平均補品打卡率）
+  /** 0–1（週平均補品打卡率）；null＝沒有任何打卡紀錄（不給預設分數） */
+  supplementComplianceRate: number | null
   /** 有 test_name／value／date 時會「每項只取最新一筆＋calculateLabStatus 重算」（稽核 E24） */
   labResults: Array<{ status: 'normal' | 'attention' | 'alert' | string; test_name?: string; value?: number | string | null; date?: string }>
   gender?: string | null
@@ -100,9 +106,10 @@ export function calculateHealthScore(input: HealthScoreInput): HealthScore {
     sleepScore = (avg(subjectiveSleepRaw) / 5) * 100
     sleepDetail = `近7天平均 ${avg(subjectiveSleepRaw).toFixed(1)}/5`
   } else {
-    sleepScore = 50
-    sleepDetail = '尚無記錄'
+    sleepScore = 0
+    sleepDetail = '沒記錄'
   }
+  const sleepHasData = wearableSleepRaw.length > 0 || subjectiveSleepRaw.length > 0
 
   // ── 2. 主觀健康分數（20%）= 精力 + 心情 + 認知清晰 - 壓力 ──
   const energyRaw = wellnessLast7.map(w => w.energy_level).filter(v => v != null) as number[]
@@ -113,7 +120,7 @@ export function calculateHealthScore(input: HealthScoreInput): HealthScore {
   // 壓力反轉：壓力 5（高） → 貢獻 1 分（差），壓力 1（低） → 貢獻 5 分（好）
   const stressInverted = stressRaw.map(s => 6 - s)
   const allWellness = [...energyRaw, ...moodRaw, ...cogRaw, ...stressInverted]
-  const subjectiveWellnessScore = allWellness.length > 0 ? (avg(allWellness) / 5) * 100 : 50
+  const subjectiveWellnessScore = allWellness.length > 0 ? (avg(allWellness) / 5) * 100 : 0
 
   // 整合穿戴裝置恢復分數：有裝置數據時做客觀+主觀融合
   const recoveryRaw = wellnessLast7.map(w => w.device_recovery_score).filter(v => v != null) as number[]
@@ -131,17 +138,19 @@ export function calculateHealthScore(input: HealthScoreInput): HealthScore {
     wellnessScore = subjectiveWellnessScore
     wellnessDetail = allWellness.length > 0
       ? `精力/情緒/認知 近7天均分 ${(avg(allWellness) / 5 * 10).toFixed(1)}/10`
-      : '尚無記錄'
+      : '沒記錄'
   }
+  const wellnessHasData = recoveryRaw.length > 0 || allWellness.length > 0
 
   // ── 3. 飲食分數（20%）──
-  const compliantDays = nutritionLast7.filter(n => n.compliant === true).length
-  const nutritionScore = nutritionLast7.length > 0
-    ? (compliantDays / nutritionLast7.length) * 100
-    : 50
-  const nutritionDetail = nutritionLast7.length > 0
-    ? `近7天合規 ${compliantDays}/${nutritionLast7.length} 天`
-    : '尚無記錄'
+  // compliant 為 null 的天（新記餐流程不寫「合規」）不算進分母——以前算成「沒合規」，飲食永遠 0 分
+  const judgedNutrition = nutritionLast7.filter(n => n.compliant != null)
+  const compliantDays = judgedNutrition.filter(n => n.compliant === true).length
+  const nutritionHasData = judgedNutrition.length > 0
+  const nutritionScore = nutritionHasData ? (compliantDays / judgedNutrition.length) * 100 : 0
+  const nutritionDetail = nutritionHasData
+    ? `近7天達標 ${compliantDays}/${judgedNutrition.length} 天`
+    : '沒記錄'
 
   // ── 4. 訓練分數（25%）── 頻率 70% + 品質 30%
   // Sesso 2024: 每週 1-2 天阻力訓練即顯著降低全因死亡率，3+ 天為滿分
@@ -162,8 +171,9 @@ export function calculateHealthScore(input: HealthScoreInput): HealthScore {
     : `近7天訓練 ${trainingDays} 天`
 
   // ── 5. 補品分數（10%）──
-  const supplementScore = Math.min(100, supplementComplianceRate * 100)
-  const supplementDetail = `近7天依從率 ${Math.round(supplementComplianceRate * 100)}%`
+  const supplementHasData = supplementComplianceRate != null
+  const supplementScore = supplementHasData ? Math.min(100, supplementComplianceRate * 100) : 0
+  const supplementDetail = supplementHasData ? `近7天打卡率 ${Math.round(supplementComplianceRate * 100)}%` : '沒打卡紀錄'
 
   // ── 6. 血液指標懲罰（最多 -20 分）──
   // 稽核 E24：原本用 DB status（紅線 4：不是真相）、而且整季每一筆都算 → 同一季抽兩次血，同一項異常扣兩次。
@@ -201,7 +211,7 @@ export function calculateHealthScore(input: HealthScoreInput): HealthScore {
   }
 
   // 7c. 飲食完美週獎勵：7/7 天合規 → +2 分
-  if (compliantDays === 7 && nutritionLast7.length === 7) {
+  if (compliantDays === 7 && judgedNutrition.length === 7) {
     labBonus += 2
   }
 
@@ -239,14 +249,19 @@ export function calculateHealthScore(input: HealthScoreInput): HealthScore {
   // ── 加權合計（v2 權重：睡眠提升、補品降低、訓練含品質）──
   // 睡眠 25%（Grandner 2024：健康行為中影響最大）
   // 主觀健康 20% | 飲食 20% | 訓練 25%（含品質）| 補品 10%
-  const weighted =
-    sleepScore * 0.25 +
-    wellnessScore * 0.20 +
-    nutritionScore * 0.20 +
-    trainingScore * 0.25 +
-    supplementScore * 0.10 +
-    labPenalty +
-    labBonus
+  // 只用「有資料」的支柱，權重按比例放大（沒資料不再塞 50／80 這種看起來像真的分數）
+  const parts: Array<[number, number, boolean]> = [
+    [sleepScore, 0.25, sleepHasData],
+    [wellnessScore, 0.20, wellnessHasData],
+    [nutritionScore, 0.20, nutritionHasData],
+    [trainingScore, 0.25, true],
+    [supplementScore, 0.10, supplementHasData],
+  ]
+  const used = parts.filter(([, , has]) => has)
+  const wSum = used.reduce((a, [, w]) => a + w, 0)
+  const behaviour = wSum > 0 ? used.reduce((a, [sc, w]) => a + sc * w, 0) / wSum : 0
+  const enoughData = used.length >= 3
+  const weighted = behaviour + labPenalty + labBonus
 
   const total = Math.max(0, Math.min(100, Math.round(weighted)))
 
@@ -269,15 +284,56 @@ export function calculateHealthScore(input: HealthScoreInput): HealthScore {
     total,
     grade,
     pillars: [
-      { pillar: 'sleep',      label: '睡眠',   score: Math.round(sleepScore),       emoji: '😴', detail: sleepDetail },
-      { pillar: 'wellness',   label: '精力/情緒', score: Math.round(wellnessScore), emoji: '⚡', detail: wellnessDetail },
-      { pillar: 'nutrition',  label: '飲食',   score: Math.round(nutritionScore),   emoji: '🥗', detail: nutritionDetail },
-      { pillar: 'training',   label: '訓練',   score: Math.round(trainingScore),    emoji: '🏋️', detail: trainingDetail },
-      { pillar: 'supplement', label: '補品',   score: Math.round(supplementScore),  emoji: '💊', detail: supplementDetail },
+      { pillar: 'sleep',      label: '睡眠',   score: Math.round(sleepScore),       emoji: '😴', detail: sleepDetail, hasData: sleepHasData },
+      { pillar: 'wellness',   label: '精力/情緒', score: Math.round(wellnessScore), emoji: '⚡', detail: wellnessDetail, hasData: wellnessHasData },
+      { pillar: 'nutrition',  label: '飲食',   score: Math.round(nutritionScore),   emoji: '🥗', detail: nutritionDetail, hasData: nutritionHasData },
+      { pillar: 'training',   label: '訓練',   score: Math.round(trainingScore),    emoji: '🏋️', detail: trainingDetail, hasData: true },
+      { pillar: 'supplement', label: '補品',   score: Math.round(supplementScore),  emoji: '💊', detail: supplementDetail, hasData: supplementHasData },
     ],
+    enoughData,
     labPenalty,
     labBonus,
     daysInCycle,
     daysUntilBloodTest,
+  }
+}
+
+/**
+ * 學員頁呼叫端共用：把 dashboard 撈回來的資料轉成「近 7 個日曆天」的輸入。
+ * - 用日期篩，不用 slice(-7)（RPC 回傳是新→舊，slice(-7) 會拿到最舊的 7 筆；資料稀疏時還會混進上個月）
+ * - 飲食 compliant 為 null（新記餐流程不寫）時，用跟記餐頁同一個標準補判：熱量在目標 ±10% 且蛋白 ≥ 目標 80%
+ * - 補品沒有任何打卡紀錄 → null（不給預設 80%）
+ */
+export function healthScoreInputsLast7(args: {
+  today: string
+  wellness: Array<Record<string, any>>
+  nutrition: Array<Record<string, any>>
+  training: Array<Record<string, any>>
+  supplementLogs: Array<Record<string, any>>
+  caloriesTarget?: number | null
+  proteinTarget?: number | null
+}): Pick<HealthScoreInput, 'wellnessLast7' | 'nutritionLast7' | 'trainingLast7' | 'supplementComplianceRate'> {
+  const from = new Date(Date.parse(args.today + 'T00:00:00Z') - 6 * DAY_MS).toISOString().slice(0, 10)
+  const inWindow = (r: Record<string, any>) => {
+    const d = typeof r?.date === 'string' ? r.date.slice(0, 10) : null
+    return d != null && d >= from && d <= args.today
+  }
+  const nutritionLast7 = args.nutrition.filter(inWindow).map(n => {
+    if (n.compliant === true || n.compliant === false) return { compliant: n.compliant as boolean }
+    const cal = Number(n.calories)
+    const pro = Number(n.protein_grams)
+    if (!args.caloriesTarget || !Number.isFinite(cal) || cal <= 0) return { compliant: null }
+    const calPct = cal / args.caloriesTarget
+    const proteinOk = !args.proteinTarget || (Number.isFinite(pro) && pro / args.proteinTarget >= 0.8)
+    return { compliant: calPct >= 0.9 && calPct <= 1.1 && proteinOk }
+  })
+  const supp = args.supplementLogs.filter(inWindow)
+  return {
+    wellnessLast7: args.wellness.filter(inWindow) as HealthScoreInput['wellnessLast7'],
+    nutritionLast7,
+    trainingLast7: args.training.filter(inWindow) as HealthScoreInput['trainingLast7'],
+    supplementComplianceRate: supp.length > 0
+      ? supp.filter(l => l.taken === true || l.completed === true).length / supp.length
+      : null,
   }
 }

@@ -172,3 +172,37 @@ describe('calculateHealthScore', () => {
     expect(result.pillars).toBeInstanceOf(Array)
   })
 })
+
+describe('沒資料的支柱不給假分數（第八輪走查 A3）', () => {
+  it('compliant 全是 null 的飲食紀錄 → 飲食支柱沒資料，不是 0 分', () => {
+    const r = calculateHealthScore({
+      wellnessLast7: [],
+      nutritionLast7: [{ compliant: null }, { compliant: null }, { compliant: null }],
+      trainingLast7: [{ training_type: 'strength' }, { training_type: 'strength' }, { training_type: 'strength' }],
+      supplementComplianceRate: null,
+      labResults: [],
+    })
+    const nut = r.pillars.find(p => p.pillar === 'nutrition')!
+    expect(nut.hasData).toBe(false)
+    expect(r.pillars.find(p => p.pillar === 'sleep')!.hasData).toBe(false)
+    expect(r.pillars.find(p => p.pillar === 'supplement')!.hasData).toBe(false)
+    // 只剩訓練一個支柱有資料 → 總分不可信
+    expect(r.enoughData).toBe(false)
+    // 總分只用有資料的支柱（訓練 3 天、無 RPE → 100*0.7 + 75*0.3 = 92.5）
+    expect(r.total).toBe(93)
+  })
+
+  it('有判定的飲食天才算分母', () => {
+    const r = calculateHealthScore({
+      wellnessLast7: [{ sleep_quality: 4, energy_level: 4, mood: 4 }],
+      nutritionLast7: [{ compliant: true }, { compliant: null }, { compliant: false }],
+      trainingLast7: [{ training_type: 'strength' }],
+      supplementComplianceRate: 0.5,
+      labResults: [],
+    })
+    const nut = r.pillars.find(p => p.pillar === 'nutrition')!
+    expect(nut.hasData).toBe(true)
+    expect(nut.score).toBe(50)
+    expect(r.enoughData).toBe(true)
+  })
+})

@@ -189,9 +189,9 @@ describe('BodyComposition', () => {
       bmi: null,
     })
 
-    // Should show the placeholder text for BMI and muscle_mass
-    const placeholders = screen.getAllByText(/輸入 InBody 數據後自動計算/)
-    expect(placeholders.length).toBeGreaterThanOrEqual(1)
+    // BMI 算不出來是因為沒身高（不是沒 InBody）→ 提示要講對原因（第八輪走查 A8）
+    expect(screen.getByText(/還沒有身高資料/)).toBeInTheDocument()
+    expect(screen.getByText(/記一次 InBody 就會顯示/)).toBeInTheDocument()
   })
 
   // ---- Simple mode shows only 2 metrics ----

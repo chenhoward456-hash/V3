@@ -2743,7 +2743,7 @@ export function getLabMacroModifiers(
           nutrient: 'carbs',
           direction: 'increase',
           delta: Math.round(bw * 0.3), // +0.3 g/kg carbs
-          reason: `HOMA-IR 極佳（${lab.value}），胰島素敏感度頂尖，可增加碳水攝取`,
+          reason: `HOMA-IR（胰島素敏感度指標，數字越低越好）極佳（${lab.value}），胰島素敏感度頂尖，可增加碳水攝取`,
           labMarker: lab.test_name,
         })
         warnings.push(`🟢 HOMA-IR ${lab.value}（優秀 <1.0）：胰島素敏感度極佳，碳水耐受力高，訓練日碳水可拉到 5-6g/kg`)
@@ -2887,7 +2887,7 @@ export function getLabMacroModifiers(
             nutrient: 'carbs',
             direction: 'decrease',
             delta: Math.round(bw * 0.5),
-            reason: `HOMA-IR 偏高（${lab.value}），減少碳水攝取`,
+            reason: `HOMA-IR（胰島素敏感度指標，數字越低越好）偏高（${lab.value}），減少碳水攝取`,
             labMarker: lab.test_name,
           })
         }

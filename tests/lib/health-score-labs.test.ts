@@ -1,7 +1,13 @@
 import { describe, it, expect } from 'vitest'
 import { calculateHealthScore } from '@/lib/health-score-engine'
 
-const base = { wellnessLast7: [], nutritionLast7: [], trainingLast7: [], supplementComplianceRate: 0 }
+// 2026-12：沒資料的支柱不再給預設分 → 基準要有真的資料，總分才不會被夾到 0、比不出扣分差異
+const base = {
+  wellnessLast7: [],
+  nutritionLast7: [],
+  trainingLast7: [{ training_type: 'strength' }, { training_type: 'strength' }, { training_type: 'strength' }],
+  supplementComplianceRate: 1,
+}
 
 describe('健康分數血檢扣分（稽核 E24）', () => {
   it('同一季抽兩次血、同一項異常 → 只扣一次（取最新一筆）', () => {

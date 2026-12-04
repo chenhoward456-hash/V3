@@ -10,7 +10,8 @@ import {
   getOptimalRangeText,
   LAB_THRESHOLDS,
 } from '@/utils/labStatus'
-import { calculateHealthScore } from '@/lib/health-score-engine'
+import { calculateHealthScore, healthScoreInputsLast7 } from '@/lib/health-score-engine'
+import { getTaiwanDate } from '@/lib/date-utils'
 import { LINE_ADD_FRIEND_URL } from '@/lib/line-links'
 
 interface LabRow {
@@ -76,18 +77,23 @@ export default function ShowcasePage() {
   const healthScore = useMemo(() => {
     if (!data) return null
     try {
+      // 近 7 個日曆天、沒資料的支柱不給假分數（跟血檢時間軸頁同一套，第八輪走查 A3）
+      const last7 = healthScoreInputsLast7({
+        today: getTaiwanDate(),
+        wellness: (data.wellness || []) as Array<Record<string, any>>,
+        nutrition: (data.nutritionLogs || []) as Array<Record<string, any>>,
+        training: (data.trainingLogs || []) as Array<Record<string, any>>,
+        supplementLogs: (data.recentLogs || []) as Array<Record<string, any>>,
+        caloriesTarget: (client?.calories_target as number | null) ?? null,
+        proteinTarget: (client?.protein_target as number | null) ?? null,
+      })
       return calculateHealthScore({
-        wellnessLast7: (data.wellness || []).slice(-7) as Array<{
-          sleep_quality: number | null; energy_level: number | null; mood: number | null
-        }>,
-        nutritionLast7: (data.nutritionLogs || []).slice(-7) as Array<{ compliant: boolean | null }>,
-        trainingLast7: (data.trainingLogs || []).slice(-7) as Array<{ training_type: string; rpe?: number | null }>,
-        supplementComplianceRate: 0.85,
+        ...last7,
         labResults: labs.map(l => ({ status: 'normal' as const })),
         quarterlyStart: (client?.quarterly_cycle_start as string) ?? null,
       })
     } catch { return null }
-  }, [data, labs, client?.quarterly_cycle_start])
+  }, [data, labs, client?.quarterly_cycle_start, client?.calories_target, client?.protein_target])
 
   // 找 3 個「最佳」指標當 hero stats — 從 LAB_THRESHOLDS 裡找 + 是 isInOptimalRange
   const topOptimalStats = useMemo(() => {
@@ -141,8 +147,8 @@ export default function ShowcasePage() {
         </p>
       </section>
 
-      {/* Health Score */}
-      {healthScore && (
+      {/* Health Score（有資料的項目 < 3 個就不秀總分） */}
+      {healthScore && healthScore.enoughData && (
         <section className="px-5 max-w-md mx-auto mb-6">
           <div className="bg-white rounded-2xl p-5 border border-slate-200 text-center">
             <div className="text-xs font-medium text-slate-600 mb-1">{client.name} 的健康總分</div>
@@ -157,20 +163,24 @@ export default function ShowcasePage() {
               healthScore.grade === 'B' ? 'bg-primary-100 text-primary-800' :
               healthScore.grade === 'C' ? 'bg-amber-100 text-amber-800' : 'bg-rose-100 text-rose-800'
             }`}>
-              Grade {healthScore.grade}
+              等級 {healthScore.grade}
             </div>
-            <div className="grid grid-cols-5 gap-2 mt-5">
+            <div className="grid grid-cols-3 sm:grid-cols-5 gap-2 mt-5">
               {healthScore.pillars.map(p => (
                 <div key={p.pillar} className="text-center">
                   <div className="text-xl">{p.emoji}</div>
-                  <div className="text-[11px] text-gray-500 mt-0.5">{p.label}</div>
-                  <div className={`text-sm font-bold mt-0.5 ${
-                    p.score >= 80 ? 'text-emerald-700' :
-                    p.score >= 65 ? 'text-primary-700' :
-                    p.score >= 50 ? 'text-amber-700' : 'text-rose-700'
-                  }`}>
-                    {Math.round(p.score)}
-                  </div>
+                  <div className="text-[11px] text-gray-500 mt-0.5 whitespace-nowrap">{p.label}</div>
+                  {p.hasData ? (
+                    <div className={`text-sm font-bold mt-0.5 tabular-nums ${
+                      p.score >= 80 ? 'text-emerald-700' :
+                      p.score >= 65 ? 'text-primary-700' :
+                      p.score >= 50 ? 'text-amber-700' : 'text-rose-700'
+                    }`}>
+                      {Math.round(p.score)}
+                    </div>
+                  ) : (
+                    <div className="text-[11px] text-gray-400 mt-1">沒記錄</div>
+                  )}
                 </div>
               ))}
             </div>

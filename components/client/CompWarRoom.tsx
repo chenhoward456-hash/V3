@@ -100,7 +100,8 @@ function CompWarRoomInner({ bodyData, competitionDate, targetWeight, targetBodyF
       {/* 體重（主、可靠）+ 體脂（次、參考） */}
       <div className="space-y-2">
         <div className="bg-slate-50 rounded-xl p-3">
-          <p className="text-[11px] text-gray-400 mb-0.5">體重 · 現在 → 上台{(w?.slopePerWeek ?? slopeOnly) != null ? `（${(w?.slopePerWeek ?? slopeOnly)! > 0 ? '+' : ''}${(w?.slopePerWeek ?? slopeOnly)!.toFixed(1)} kg/週）` : ''}</p>
+          {/* 目標比現在重（增肌段的階段目標）就不叫「上台」，免得跟上台範圍混在一起（第七輪 4-7） */}
+          <p className="text-[11px] text-gray-400 mb-0.5">體重 · 現在 → {curWeight != null && targetWeight != null && targetWeight > curWeight ? '目標' : '上台'}{(w?.slopePerWeek ?? slopeOnly) != null ? `（${(w?.slopePerWeek ?? slopeOnly)! > 0 ? '+' : ''}${(w?.slopePerWeek ?? slopeOnly)!.toFixed(1)} kg/週）` : ''}</p>
           <p className="text-sm text-gray-700">
             <span className="font-bold text-gray-900 tabular-nums">{curWeight != null ? curWeight.toFixed(1) : '--'}</span>
             <span className="text-gray-400"> → {targetWeight ?? '--'} kg</span>

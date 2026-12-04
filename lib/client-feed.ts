@@ -11,6 +11,7 @@
  */
 
 import { analyzeLabs, type LabResultRow } from './lab-trend-analyzer'
+import { getTaiwanDate } from './date-utils'
 
 export type FeedTone = 'good' | 'warn' | 'alert' | 'info'
 
@@ -91,7 +92,8 @@ function pickCarbs(m: Record<string, unknown> | null): number | null {
 export const MAX_CARD_BODY = 60
 
 export function buildClientFeed(input: ClientFeedInput): FeedCard[] {
-  const today = input.today || new Date().toISOString().slice(0, 10)
+  // 台灣日期（不是 UTC）：UTC 的話台灣 00:00–08:00 會把昨天當今天，「你今天記了 X kg」講錯日（2026-12 第八輪走查）
+  const today = input.today || getTaiwanDate()
   const cards: FeedCard[] = []
 
   // ── 1. 血檢趨勢 ───────────────────────────────

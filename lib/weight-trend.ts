@@ -45,9 +45,8 @@ const dnum = (d: string) => Date.parse(d.slice(0, 10) + 'T00:00:00Z')
 const r1 = (x: number) => Math.round(x * 10) / 10
 const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length
 
-export function computeWeightTrend(points: readonly WeightPoint[] | null | undefined, today: string): WeightTrend {
-  const t = dnum(today)
-  // 同一天多筆：取陣列裡最後出現的那筆
+/** 同一天多筆：取陣列裡最後出現的那筆；無效體重略過 */
+function weightsByDate(points: readonly WeightPoint[] | null | undefined): Map<string, number> {
   const byDate = new Map<string, number>()
   for (const p of points ?? []) {
     if (!p?.date) continue
@@ -55,6 +54,39 @@ export function computeWeightTrend(points: readonly WeightPoint[] | null | undef
     if (p.weight == null || p.weight === '' || !Number.isFinite(w) || w <= 0) continue
     byDate.set(p.date.slice(0, 10), w)
   }
+  return byDate
+}
+
+/**
+ * 日曆 7 天平均（含 endDate 往前 6 天）。跟 computeWeightTrend 的 avg7 是同一個定義，
+ * 進度頁「7 日移動平均」圖上每個點都用這個算，圖跟下面「近 7 天平均」文字才會對得上。
+ * （2026-12 第八輪走查：圖用「最近 7 筆」→ 混進 10 月的 85kg，畫出 ~86；文字用日曆 7 天寫 87.2）
+ */
+export interface DailyWeightAvg {
+  date: string
+  weight: number
+  /** 含當天往前 7 個日曆天的平均（1 位小數） */
+  avg7: number
+  /** 這 7 天裡有幾筆 */
+  n7: number
+}
+
+export function rollingWeightAvg7(points: readonly WeightPoint[] | null | undefined): DailyWeightAvg[] {
+  const byDate = weightsByDate(points)
+  const sorted = [...byDate.entries()].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
+  return sorted.map(([date, weight]) => {
+    const t = dnum(date)
+    const win = sorted.filter(([d]) => {
+      const ago = Math.round((t - dnum(d)) / DAY)
+      return ago >= 0 && ago <= 6
+    }).map(([, w]) => w)
+    return { date, weight, avg7: r1(mean(win)), n7: win.length }
+  })
+}
+
+export function computeWeightTrend(points: readonly WeightPoint[] | null | undefined, today: string): WeightTrend {
+  const t = dnum(today)
+  const byDate = weightsByDate(points)
   const thisWeek: number[] = []
   const prevWeek: number[] = []
   for (const [date, w] of byDate) {
