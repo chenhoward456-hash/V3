@@ -3,6 +3,7 @@
 import { memo, useState, useEffect } from 'react'
 import { buildClientFeed, type FeedCard, type FeedTone, type MacroAdjustmentRow, type CoachMessageRow } from '@/lib/client-feed'
 import type { LabResultRow } from '@/lib/lab-trend-analyzer'
+import { getTaiwanDate } from '@/lib/date-utils'
 
 // 語意用 CSS 色點承接（emoji icon 依 DESIGN.md 移除；lib/client-feed 的 icon 欄位不再渲染）
 const TONE_STYLE: Record<FeedTone, { box: string; title: string; dot: string }> = {
@@ -119,7 +120,7 @@ function ForYouFeedInner({ labs, gender, nextCheckupDate, macroAdjustment, coach
 
   if (!ready) return null
 
-  const cards = buildClientFeed({ labs, gender, nextCheckupDate, macroAdjustment, clientCode, bodyData, targetWeight }).filter(c => !dismissed.has(c.id))
+  const cards = buildClientFeed({ labs, gender, nextCheckupDate, macroAdjustment, clientCode, bodyData, targetWeight, today: getTaiwanDate() }).filter(c => !dismissed.has(c.id))
   const showCoach = coachMessage && !dismissed.has(`coach_msg_${coachMessage.id}`)
   if (cards.length === 0 && !showCoach) return null
 

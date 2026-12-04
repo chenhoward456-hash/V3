@@ -433,7 +433,7 @@ export default function StudentDashboard() {
   const {
     todayWellness, todayTraining, todayNutrition,
     selectedDateLogs,
-    latestBodyData, prevBodyData, latestByField, bmi,
+    latestBodyData, prevBodyData, latestByField, latestInBody, bmi,
     labStats, todaySupplementStats, supplementComplianceStats,
     bodyFatTrend, streakDays, streakMessage,
     overallStreak, todayCompletedItems,
@@ -1455,6 +1455,7 @@ export default function StudentDashboard() {
               prepPhase={c.prep_phase || null}
               gender={c.gender ?? null}
               latestBodyData={latestBodyData}
+              latestInBody={latestInBody}
               trainingLogs={clientData.trainingLogs ?? EMPTY_ARRAY}
               wellness={clientData.wellness ?? EMPTY_ARRAY}
               bodyData={clientData.bodyData ?? EMPTY_ARRAY}
@@ -1722,10 +1723,13 @@ export default function StudentDashboard() {
               uniqueCode={c.unique_code}
               onMutate={mutateWithTargetsAndRefreshEngine}
             />
-            {isCompetition && latestBodyData?.body_fat && (
+            {isCompetition && latestInBody && (
               <StageWeightEstimator
-                currentWeight={latestBodyData.weight}
-                currentBodyFat={latestBodyData.body_fat}
+                // FFM 用同一筆 InBody 的體重×體脂；「還要減多少」才用今天的體重
+                currentWeight={latestInBody.weight}
+                currentBodyFat={latestInBody.body_fat}
+                measuredOn={latestInBody.date}
+                todayWeight={latestBodyData?.weight != null ? Number(latestBodyData.weight) : null}
                 targetWeight={c.target_weight}
                 targetBodyFat={c.target_body_fat}
                 competitionDate={c.competition_date}
@@ -1881,6 +1885,7 @@ export default function StudentDashboard() {
               todayCalories={planDayTargets.calories}
               isTrainingDay={isTrainingDayResolved}
               isPeak={!!planDayTargets.isPeak}
+              coachLocked={!!c.coach_macro_override || !c.auto_adjust_enabled}
               labMacroModifiers={
                 nutritionEngineSuggestion?.labMacroModifiers?.length
                   ? nutritionEngineSuggestion.labMacroModifiers.map((m: { nutrient: string; direction: string; reason: string }) => ({
@@ -1898,9 +1903,9 @@ export default function StudentDashboard() {
                 <div className="flex items-center gap-3">
                   <div className="w-12 h-12 rounded-xl bg-emerald-50 flex items-center justify-center text-2xl">🏃</div>
                   <div className="flex-1">
-                    <p className="text-xs text-gray-500 font-medium">教練建議今日 cardio</p>
+                    <p className="text-xs text-gray-500 font-medium">教練建議今日有氧</p>
                     <p className="text-2xl font-bold text-emerald-700">{(c as any).cardio_minutes_per_day} 分鐘</p>
-                    <p className="text-xs text-text-3 mt-0.5">Zone 2（鼻呼吸還能講話）· 116-136 bpm</p>
+                    <p className="text-xs text-text-3 mt-0.5">輕鬆有氧（鼻子呼吸、還能講話）· 心跳每分鐘 116–136 下</p>
                   </div>
                 </div>
               </div>
@@ -2816,19 +2821,23 @@ export default function StudentDashboard() {
         )
       })()}
 
-      {/* 回到頂部按鈕 */}
+      {/* 回到頂部按鈕：有 AI 顧問浮鈕時疊在它正上方（AI 鈕底 70px＋高 48px＋間距 8px），兩顆不重疊、同一條中線 */}
       {showScrollTop && (
         <button
           onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-          className="fixed bottom-24 right-4 z-40 w-10 h-10 rounded-full bg-white shadow-lg border border-gray-200 flex items-center justify-center hover:bg-gray-50 transition-opacity"
+          className="fixed z-40 w-10 h-10 rounded-full bg-white shadow-lg border border-gray-200 flex items-center justify-center hover:bg-gray-50 transition-opacity"
+          style={{
+            bottom: c.nutrition_enabled ? 'calc(126px + env(safe-area-inset-bottom))' : 'calc(70px + env(safe-area-inset-bottom))',
+            right: '20px',
+          }}
           aria-label="回到頂部"
         >
           <ChevronUp size={20} className="text-gray-600" />
         </button>
       )}
 
-      {/* 法律連結 footer */}
-      <div className="max-w-4xl mx-auto px-4 pb-24 pt-4">
+      {/* 法律連結 footer — pb-40：讓最後一張卡能捲到右下浮鈕（AI 顧問＋回到頂部）上面，不被蓋住 */}
+      <div className="max-w-4xl mx-auto px-4 pb-40 pt-4">
         <div className="text-center text-xs text-gray-400 space-x-2 border-t border-gray-100 pt-3">
           <Link href="/terms" className="hover:underline">服務條款</Link>
           <span>·</span>

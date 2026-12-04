@@ -55,6 +55,16 @@ export function useDashboardStats(clientData: any, selectedDate: string, today: 
     }
   }, [sortedBodyData, latestByField])
 
+  // 最新一筆「有體脂」的 InBody：體重跟體脂必須取同一筆（FFM＝那一天的體重 × (1−體脂)）。
+  // latestBodyData 是各欄位各自取最新，拿今天的體重配幾個月前的體脂會把 FFM 灌水（第八輪走查 A1：多算 ~6kg）。
+  const latestInBody = useMemo(() => {
+    const r = latestByField.body_fat as any
+    if (!r || r.body_fat == null) return null
+    const w = r.inbody_weight ?? r.weight
+    if (w == null) return null
+    return { date: r.date as string, weight: Number(w), body_fat: Number(r.body_fat), muscle_mass: r.muscle_mass ?? null }
+  }, [latestByField])
+
   const prevBodyData = useMemo(() => {
     const findPrev = (field: string) => {
       const items = sortedBodyData.filter((r: any) => r[field] != null)
@@ -255,7 +265,7 @@ export function useDashboardStats(clientData: any, selectedDate: string, today: 
   return {
     todayWellness, todayTraining, todayNutrition,
     selectedDateLogs,
-    latestBodyData, prevBodyData, latestByField, bmi,
+    latestBodyData, prevBodyData, latestByField, latestInBody, bmi,
     labStats, todaySupplementStats, supplementComplianceStats,
     bodyFatTrend, streakDays, streakMessage,
     overallStreak, todayCompletedItems,

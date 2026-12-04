@@ -33,6 +33,17 @@ export interface BodyProfile {
   gaps?: string[]
 }
 
+/** 超過這麼多天的條目要標「可能過時」（第八輪走查 A4：9/30 寫的條目到 12 月還寫「已驗證」，內容跟現況衝突） */
+export const BODY_PROFILE_STALE_DAYS = 60
+
+/** 距今幾天；日期格式不是 YYYY-MM-DD 開頭就回 null（不亂猜） */
+export function profileAgeDays(d?: string | null, now: number = Date.now()): number | null {
+  if (!d || !/^\d{4}-\d{2}-\d{2}/.test(d)) return null
+  const t = Date.parse(d.slice(0, 10) + 'T00:00:00+08:00')
+  if (!Number.isFinite(t)) return null
+  return Math.max(0, Math.floor((now - t) / 86400000))
+}
+
 const CONFIDENCE_LABEL: Record<string, string> = {
   high: '證據充分',
   medium: '參考',
@@ -45,15 +56,24 @@ function BodyProfileCardInner({ data }: { data: BodyProfile | null }) {
 
   if (!entries || entries.length === 0) return null
 
+  const staleCount = entries.filter(e => (profileAgeDays(e.measured_on) ?? 0) > BODY_PROFILE_STALE_DAYS).length
+
   return (
     <section className="student-profile-panel bg-white border border-slate-200 rounded-2xl p-5 mb-4">
       <div className="flex items-center gap-2 mb-1">
         <h2 className="text-sm font-semibold text-slate-900">你的身體檔案</h2>
-        <span className="ml-auto text-[11px] text-slate-400">{entries.length} 條已驗證</span>
+        <span className="ml-auto text-[11px] text-slate-400 tabular-nums">
+          {entries.length} 條{data?.updated_at ? ` · 更新於 ${data.updated_at}` : ''}
+        </span>
       </div>
       <p className="text-[11px] text-slate-400 mb-3">
         全部由你自己的紀錄算出來，不是公式估的 — 點開看依據
       </p>
+      {staleCount > 0 && (
+        <p className="text-[11px] text-amber-700 bg-amber-50 rounded-lg px-3 py-2 mb-2 leading-relaxed">
+          有 {staleCount} 條是 {BODY_PROFILE_STALE_DAYS} 天以前的資料算的，你的狀況可能已經變了，先當參考、等教練重算。
+        </p>
+      )}
 
       <ul className="divide-y divide-slate-100">
         {entries.map((e) => {
@@ -69,6 +89,12 @@ function BodyProfileCardInner({ data }: { data: BodyProfile | null }) {
                 <span className="flex-1 min-w-0">
                   <span className="block text-xs text-slate-500">{e.label}</span>
                   <span className="block text-sm font-semibold text-slate-900 mt-0.5 tabular-nums">{e.value}</span>
+                  {(() => {
+                    const age = profileAgeDays(e.measured_on)
+                    return age != null && age > BODY_PROFILE_STALE_DAYS ? (
+                      <span className="block text-[11px] text-amber-700 mt-0.5 tabular-nums">{e.measured_on} 的資料（{age} 天前），可能已經過時</span>
+                    ) : null
+                  })()}
                 </span>
                 <ChevronDown
                   className={`w-4 h-4 text-slate-400 shrink-0 mt-1 transition-transform ${isOpen ? 'rotate-180' : ''}`}
@@ -112,9 +138,6 @@ function BodyProfileCardInner({ data }: { data: BodyProfile | null }) {
         </div>
       )}
 
-      {data?.updated_at && (
-        <p className="mt-3 text-[10px] text-slate-400">更新於 {data.updated_at}</p>
-      )}
     </section>
   )
 }

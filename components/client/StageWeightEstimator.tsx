@@ -1,15 +1,28 @@
 'use client'
 
+import { daysUntilDateTW } from '@/lib/date-utils'
+
 interface StageWeightEstimatorProps {
+  /** 量體脂那一筆 InBody 的體重（必須跟 currentBodyFat 同一筆，FFM 才算得對） */
   currentWeight: number
   currentBodyFat: number  // percentage, e.g. 8.5
+  /** 那筆 InBody 的日期（YYYY-MM-DD） */
+  measuredOn?: string | null
+  /** 今天（最新）的體重：「還要減多少」用這個；沒給就用 currentWeight */
+  todayWeight?: number | null
   targetWeight?: number | null
   targetBodyFat?: number | null
   competitionDate?: string | null
 }
 
-export default function StageWeightEstimator({ currentWeight, currentBodyFat, targetWeight, targetBodyFat, competitionDate }: StageWeightEstimatorProps) {
+/** InBody 超過幾天就提醒「體重已經變了、推算僅供參考」 */
+const STALE_INBODY_DAYS = 30
+
+export default function StageWeightEstimator({ currentWeight, currentBodyFat, measuredOn, todayWeight, targetWeight, targetBodyFat, competitionDate }: StageWeightEstimatorProps) {
   const ffm = currentWeight * (1 - currentBodyFat / 100)
+  const nowWeight = todayWeight ?? currentWeight
+  const staleDays = measuredOn ? Math.max(0, -daysUntilDateTW(measuredOn)) : null
+  const measuredLabel = measuredOn ? `${Number(measuredOn.slice(5, 7))}/${Number(measuredOn.slice(8, 10))} ` : ''
 
   // Estimate muscle loss during prep (1-2kg typical for natural athletes)
   const scenarios = [
@@ -26,15 +39,20 @@ export default function StageWeightEstimator({ currentWeight, currentBodyFat, ta
 
   return (
     <div className="bg-white border border-slate-200 rounded-2xl p-5 mt-3">
-      <div className="flex items-center justify-between mb-3">
-        <div>
+      <div className="flex items-start justify-between gap-2 mb-3">
+        <div className="min-w-0">
           <h3 className="text-sm font-bold text-gray-900">上台體重推算</h3>
           <p className="text-[11px] text-gray-500 mt-0.5 tabular-nums">
-            根據 InBody：{currentWeight}kg / 體脂 {currentBodyFat}% / FFM {ffm.toFixed(1)}kg
+            根據 {measuredLabel}InBody：{currentWeight}kg / 體脂 {currentBodyFat}% / 去脂體重 {ffm.toFixed(1)}kg
           </p>
+          {staleDays != null && staleDays > STALE_INBODY_DAYS && (
+            <p className="text-[11px] text-amber-700 mt-0.5">
+              這筆 InBody 是 {staleDays} 天前量的，之後體重{todayWeight != null && Math.abs(todayWeight - currentWeight) >= 0.5 ? `已經從 ${currentWeight} 變成 ${todayWeight}kg` : '可能已經變了'}，推算只能參考；重量一次 InBody 會比較準
+            </p>
+          )}
         </div>
         {daysLeft != null && daysLeft > 0 && (
-          <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 tabular-nums">
+          <span className="shrink-0 whitespace-nowrap text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 tabular-nums">
             {daysLeft} 天
           </span>
         )}
@@ -47,9 +65,9 @@ export default function StageWeightEstimator({ currentWeight, currentBodyFat, ta
           {bodyFatTargets.map(bf => {
             const adjFFM = ffm - 1.5
             const stageWeight = adjFFM / (1 - bf / 100)
-            const needToLose = currentWeight - stageWeight
+            const needToLose = nowWeight - stageWeight
             const weeklyRate = daysLeft ? (needToLose / (daysLeft / 7)) : null
-            const weeklyPct = weeklyRate ? (weeklyRate / currentWeight * 100) : null
+            const weeklyPct = weeklyRate ? (weeklyRate / nowWeight * 100) : null
             const feasibility = weeklyPct == null ? 'unknown'
               : weeklyPct <= 0.7 ? 'safe'
               : weeklyPct <= 1.0 ? 'aggressive'

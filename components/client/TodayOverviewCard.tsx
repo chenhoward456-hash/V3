@@ -48,6 +48,8 @@ interface TodayOverviewCardProps {
     body_fat?: number | null
     height?: number | null
   } | null
+  /** 最新一筆有體脂的 InBody（體重＋體脂同一筆）；FFM／參考上台範圍只能用這個算 */
+  latestInBody?: { date: string; weight: number; body_fat: number } | null
   // New: data for daily insight
   trainingLogs?: TrainingLog[]
   wellness?: WellnessLog[]
@@ -233,6 +235,7 @@ function TodayOverviewCardInner({
   prepPhase,
   gender,
   latestBodyData,
+  latestInBody,
   trainingLogs = [],
   wellness = [],
   bodyData = [],
@@ -275,12 +278,13 @@ function TodayOverviewCardInner({
       </div>
 
       {/* 備賽模式：FFM 推算的「參考上台範圍」（體重 vs 目標已移到備賽作戰室，這裡不重複） */}
-      {isCompetition && latestBodyData?.weight && latestBodyData?.body_fat && (() => {
+      {isCompetition && latestInBody && (() => {
+        // 體重跟體脂取同一筆 InBody（不能拿今天的體重配舊體脂，FFM 會被灌水）
         const rec = calcRecommendedStageWeight(
-          latestBodyData.weight!,
-          latestBodyData.body_fat!,
+          latestInBody.weight,
+          latestInBody.body_fat,
           gender ?? '男性',
-          latestBodyData.height
+          latestBodyData?.height
         )
         return (
           <div className="mt-2 pt-2 border-t border-slate-100 text-xs text-slate-500 flex items-center gap-1 flex-wrap">
@@ -289,6 +293,7 @@ function TodayOverviewCardInner({
             <span>參考上台範圍</span>
             <span className="font-semibold text-slate-700 tabular-nums">{rec.recommendedLow}–{rec.recommendedHigh} kg</span>
             <span className="text-slate-400 tabular-nums">（體脂 {rec.targetBFLow}–{rec.targetBFHigh}%）</span>
+            <span className="basis-full text-[11px] text-slate-400 tabular-nums">依 {Number(latestInBody.date.slice(5, 7))}/{Number(latestInBody.date.slice(8, 10))} InBody（{latestInBody.weight}kg／體脂 {latestInBody.body_fat}%）推算</span>
           </div>
         )
       })()}

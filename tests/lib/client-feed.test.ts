@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi, afterEach } from 'vitest'
 import { buildClientFeed } from '@/lib/client-feed'
 import type { LabResultRow } from '@/lib/lab-trend-analyzer'
 
@@ -195,5 +195,25 @@ describe('今天記錄的回聲卡', () => {
     const echo = cards.find(c => c.id.startsWith('logged_weight_'))
     expect(echo!.body).toContain('比昨天')
     expect(echo!.body).not.toContain('平均')
+  })
+})
+
+describe('buildClientFeed：沒傳 today 時用台灣日期（第八輪走查 A2）', () => {
+  afterEach(() => { vi.useRealTimers() })
+
+  it('UTC 12-03 18:00＝台灣 12-04 02:00：12/3 記的體重不能說成「你今天記了」', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-03T18:00:00Z'))
+    const cards = buildClientFeed({ labs: [], bodyData: [{ date: '2026-12-02', weight: 87.5 }, { date: '2026-12-03', weight: 87.2 }] })
+    expect(cards.find(c => c.id.startsWith('logged_weight_'))).toBeUndefined()
+  })
+
+  it('台灣 12-04 07:00 記了 12/4 的體重 → 回聲卡講的是 12/4 那筆', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-03T23:00:00Z'))
+    const cards = buildClientFeed({ labs: [], bodyData: [{ date: '2026-12-03', weight: 87.2 }, { date: '2026-12-04', weight: 86.9 }] })
+    const echo = cards.find(c => c.id.startsWith('logged_weight_'))
+    expect(echo?.id).toContain('2026-12-04')
+    expect(echo?.title).toContain('86.9')
   })
 })

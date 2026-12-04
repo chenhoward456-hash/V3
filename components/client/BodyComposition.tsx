@@ -9,7 +9,7 @@ import { projectWeightVerdict } from '@/lib/comp-projection'
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine } from 'recharts'
 import { useToast } from '@/components/ui/Toast'
 import { lineBindDeeplink } from '@/lib/line-links'
-import { computeWeightTrend } from '@/lib/weight-trend'
+import { computeWeightTrend, rollingWeightAvg7 } from '@/lib/weight-trend'
 
 interface BodyCompositionProps {
   latestBodyData: any
@@ -227,25 +227,35 @@ export default function BodyComposition({
   const isUpdate = !!existingRecord
 
   // 7 日移動平均線（備賽模式）
+  // 每個點＝日曆上含當天往前 7 天的平均（lib/weight-trend.ts rollingWeightAvg7），
+  // 跟下面「近 7 天平均」文字、首頁 7 天平均同一個定義；不是「最近 7 筆」（紀錄稀疏時會混進幾個月前的數字）
   const weightMAData = useMemo(() => {
     if (!bodyData?.length) return null
-    const sorted = [...bodyData]
-      .filter((r: any) => r.weight != null)
-      .sort((a: any, b: any) => new Date(a.date).getTime() - new Date(b.date).getTime())
-    if (sorted.length < 3) return null
-
-    return sorted.map((r: any, idx: number) => {
-      const windowStart = Math.max(0, idx - 6)
-      const window = sorted.slice(windowStart, idx + 1)
-      const ma = window.reduce((sum: number, d: any) => sum + d.weight, 0) / window.length
+    const daily = rollingWeightAvg7(bodyData)
+    if (daily.length < 3) return null
+    return daily.map((d, idx) => {
+      const prev = idx > 0 ? daily[idx - 1].date : null
+      const gapDays = prev ? Math.round((Date.parse(d.date) - Date.parse(prev)) / 86400000) : 0
       return {
-        date: new Date(r.date).toLocaleDateString('zh-TW', { month: '2-digit', day: '2-digit' }),
-        rawDate: r.date,
-        value: r.weight,
-        ma7: Math.round(ma * 10) / 10,
+        date: `${d.date.slice(5, 7)}/${d.date.slice(8, 10)}`,
+        rawDate: d.date,
+        value: d.weight,
+        ma7: d.avg7,
+        // 跟前一筆相隔超過 7 天：圖上標「⋯」，不要讓兩個多月的空檔看起來像相鄰兩天
+        gapBefore: gapDays > 7,
       }
     })
   }, [bodyData])
+
+  // 某個欄位最新有值那筆的日期（體脂／肌肉量常常是幾個月前的 InBody，要標出來）
+  const latestFieldDate = (field: 'weight' | 'body_fat' | 'muscle_mass'): string | null => {
+    let best: string | null = null
+    for (const r of (bodyData ?? []) as any[]) {
+      if (r?.[field] == null || !r.date) continue
+      if (best == null || r.date > best) best = r.date
+    }
+    return best
+  }
 
   // 7 天平均＋比上週：跟首頁同一個函式（lib/weight-trend.ts，日曆 7 天，不是「最近 7 筆」）
   const weightTrend = useMemo(() => computeWeightTrend(bodyData ?? [], getLocalDateStr()), [bodyData])
@@ -574,14 +584,26 @@ export default function BodyComposition({
               { label: 'BMI', value: bmi ? parseFloat(bmi) : null, prev: null, unit: '', lowerBetter: false },
               { label: '肌肉量', value: latestBodyData?.muscle_mass, prev: prevBodyData?.muscle_mass, unit: 'kg', lowerBetter: false },
             ] : []),
-          ].map(({ label, value, prev, unit, lowerBetter }) => (
+          ].map(({ label, value, prev, unit, lowerBetter }) => {
+            // 每格各自取「最新有值的那筆」→ 不是同一天量的就把日期寫出來，別讓 7/2 的體脂看起來像今天的
+            const field = label === '體重' ? 'weight' : label === '體脂' ? 'body_fat' : label === '肌肉量' ? 'muscle_mass' : null
+            const fieldDate = field ? latestFieldDate(field) : null
+            const weightDate = latestFieldDate('weight')
+            const showDate = value != null && fieldDate && label !== '體重' && fieldDate !== weightDate
+            return (
             <div key={label} className="bg-slate-50 rounded-xl p-4">
-              <p className="text-xs text-gray-500 mb-1">{label}</p>
+              <p className="text-xs text-gray-500 mb-1">
+                {label}
+                {showDate && <span className="ml-1 text-[11px] text-gray-400 tabular-nums">（{Number(fieldDate!.slice(5, 7))}/{Number(fieldDate!.slice(8, 10))} 量）</span>}
+              </p>
               <p className="text-xl font-bold text-gray-900 tabular-nums">
                 {value != null ? `${value}${unit ? ` ${unit}` : ''}` : '--'}
               </p>
-              {value == null && (label === 'BMI' || label === '肌肉量') && (
-                <p className="text-[11px] text-gray-400 mt-0.5">輸入 InBody 數據後自動計算</p>
+              {value == null && label === 'BMI' && (
+                <p className="text-[11px] text-gray-400 mt-0.5">還沒有身高資料，記一次身高就會算</p>
+              )}
+              {value == null && label === '肌肉量' && (
+                <p className="text-[11px] text-gray-400 mt-0.5">記一次 InBody 就會顯示</p>
               )}
               {prev != null && value != null && prev !== value && (
                 <p className={`text-xs mt-1 tabular-nums ${(lowerBetter ? value < prev : value > prev) ? 'text-emerald-600' : 'text-rose-500'}`}>
@@ -590,10 +612,11 @@ export default function BodyComposition({
                 </p>
               )}
             </div>
-          ))}
+            )
+          })}
         </div>
 
-        {/* Week-over-Week 體重比較 */}
+        {/* 跟上週比（體重） */}
         {(() => {
           // 跟首頁「7 天平均／比上週」同一個函式（近 7 天 vs 前 7 天）；資料不足就不顯示這張
           if (weightTrend.trend === 'insufficient' || weightTrend.avg7 == null || weightTrend.prevAvg7 == null || weightTrend.delta == null) return null
@@ -604,7 +627,7 @@ export default function BodyComposition({
           const isPositive = targetWeight != null ? (change < 0 === targetWeight < lastAvg) : change < 0
           return (
             <div className={`rounded-xl px-4 py-3 mb-4 border ${isPositive ? 'bg-emerald-50 border-emerald-100' : 'bg-rose-50 border-rose-100'}`}>
-              <p className="text-xs font-semibold text-gray-700 mb-2">Week-over-Week</p>
+              <p className="text-xs font-semibold text-gray-700 mb-2">跟上週比</p>
               <div className="flex items-center justify-between">
                 <div className="text-center">
                   <p className="text-[11px] text-gray-400">前 7 天均值</p>
@@ -861,7 +884,10 @@ export default function BodyComposition({
                       style={{ bottom: `${rawPct}%`, transform: 'translateY(50%)' }}
                       title={`${d.value}kg`}
                     />
-                    <span className="absolute bottom-0 translate-y-full text-[11px] text-gray-400 mt-1">{i % 2 === 0 ? d.date.split('/')[1] : ''}</span>
+                    {i > 0 && d.gapBefore && (
+                      <span className="absolute -left-1 top-1/2 -translate-y-1/2 text-[11px] text-gray-400 leading-none" aria-hidden="true">⋯</span>
+                    )}
+                    <span className="absolute bottom-0 translate-y-full text-[10px] text-gray-400 mt-1 tabular-nums whitespace-nowrap">{i === allValues.length - 1 || (i % 3 === 0 && i < allValues.length - 2) ? d.date : ''}</span>
                   </div>
                 )
               })}

@@ -22,6 +22,8 @@ export interface Supplement {
   timing: string
   why?: string
   sort_order?: number
+  /** 教練寫的理由／注意事項（打卡畫面會摘出 ⚠️ 那段顯示） */
+  coach_rationale?: string | null
 }
 
 export interface BodyData {

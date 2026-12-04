@@ -48,7 +48,7 @@ export default function SystemActions({ suggestion, prepPhase, coachLocked = fal
   // 2. TDEE 校正
   if (s.estimatedTDEE) {
     actions.push({
-      text: `你的估計 TDEE 為 ${s.estimatedTDEE.toLocaleString()} kcal（系統根據體重變化持續校正）`,
+      text: `你每天大約消耗 ${s.estimatedTDEE.toLocaleString()} kcal（TDEE，系統根據體重變化持續校正）`,
       type: 'info',
     })
   }
@@ -56,7 +56,7 @@ export default function SystemActions({ suggestion, prepPhase, coachLocked = fal
   // 3. Refeed 建議
   if (s.refeedSuggested && s.refeedReason) {
     actions.push({
-      text: `系統建議安排 Refeed — ${s.refeedReason}`,
+      text: `系統建議安排一天高碳日（Refeed）— ${s.refeedReason}`,
       type: 'warning',
     })
   }
@@ -64,7 +64,7 @@ export default function SystemActions({ suggestion, prepPhase, coachLocked = fal
   // 4. Diet Break
   if (s.dietBreakSuggested) {
     actions.push({
-      text: `已連續減脂 ${s.dietDurationWeeks} 週，系統建議安排 1-2 週 Diet Break`,
+      text: `已連續減脂 ${s.dietDurationWeeks} 週，系統建議安排 1–2 週吃回維持熱量（Diet Break）`,
       type: 'warning',
     })
   }
@@ -142,7 +142,9 @@ export default function SystemActions({ suggestion, prepPhase, coachLocked = fal
         </div>
 
         <p className="text-[11px] text-gray-400 mt-2 text-center">
-          以上調整由引擎根據你的數據自動執行
+          {coachLocked
+            ? '目前熱量由教練手動設定：上面是系統的參考計算，不會自己改你的數字'
+            : '以上調整由系統根據你的數據自動執行'}
         </p>
       </details>
     </div>

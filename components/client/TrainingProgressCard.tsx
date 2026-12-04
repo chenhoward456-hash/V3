@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo } from 'react'
+import { Fragment, useMemo } from 'react'
 import { computeTrainingProgress, type TrainingSetRow } from '@/lib/training-progress'
 import { thisWeekRange, weekLabelOf, shortMD, taipeiToday } from '@/lib/week-range'
 
@@ -70,16 +70,26 @@ export default function TrainingProgressCard({ sets }: { sets: TrainingSetRow[] 
             {stale && <p className="text-xs text-gray-400 mt-0.5">最近一週有逐組紀錄的是 {weekLabelOf(last)}</p>}
             {/* 柱頂數字要有自己的空間，不壓到標題：容器 pt-5 + 高度加大 */}
             <div className="flex items-end gap-1.5 h-28 pt-5 mt-1">
-              {p.weeklyVolume.map(w => (
-                <div key={w.week} className="flex-1 flex flex-col items-center justify-end gap-1" title={`${w.week}：${w.volume.toLocaleString()} kg`}>
-                  <span className="text-xs text-gray-400">{(w.volume / 1000).toFixed(1)}k</span>
-                  <div
-                    className="w-full bg-primary-400 rounded-t"
-                    style={{ height: `${maxVol > 0 ? Math.max(4, (w.volume / maxVol) * 48) : 4}px` }}
-                  />
-                  <span className="text-xs text-gray-400">{shortMD(w.week)}</span>
-                </div>
-              ))}
+              {p.weeklyVolume.map((w, i) => {
+                // 跟前一根相隔超過一週（中間幾週沒逐組紀錄）→ 插一個「⋯」，不要把 8/17 跟 11/30 畫成相鄰兩週（第七輪 2-22）
+                const prevWeek = i > 0 ? p.weeklyVolume[i - 1].week : null
+                const gap = prevWeek != null && (Date.parse(w.week) - Date.parse(prevWeek)) / 86400000 > 7
+                return (
+                  <Fragment key={w.week}>
+                    {gap && (
+                      <div className="shrink-0 self-center text-xs text-gray-400 px-0.5" title="中間幾週沒有逐組紀錄" aria-label="中間幾週沒有紀錄">⋯</div>
+                    )}
+                    <div className="flex-1 flex flex-col items-center justify-end gap-1" title={`${w.week}：${w.volume.toLocaleString()} kg`}>
+                      <span className="text-xs text-gray-400">{(w.volume / 1000).toFixed(1)}k</span>
+                      <div
+                        className="w-full bg-primary-400 rounded-t"
+                        style={{ height: `${maxVol > 0 ? Math.max(4, (w.volume / maxVol) * 48) : 4}px` }}
+                      />
+                      <span className="text-xs text-gray-400">{shortMD(w.week)}</span>
+                    </div>
+                  </Fragment>
+                )
+              })}
             </div>
           </div>
         )

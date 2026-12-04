@@ -306,6 +306,8 @@ export default function SessionLogger({
   const [newExercise, setNewExercise] = useState('')
   // 「⋯」選單／換動作輸入
   const [menuFor, setMenuFor] = useState<string | null>(null)
+  // 選單往上開：按鈕離底部存檔列太近時（最後一個動作），往下開會被存檔列（z-61）蓋住「略過／刪除」
+  const [menuUp, setMenuUp] = useState(false)
   const [replacing, setReplacing] = useState<{ from: string; to: string; keepDone: boolean } | null>(null)
   // B-f：刪除後可復原（保存刪除前的 rows）
   const [undo, setUndo] = useState<{ label: string; rows: SessionSetRow[]; at: number } | null>(null)
@@ -409,6 +411,19 @@ export default function SessionLogger({
   // 跟總結「這次的 PR」同一個判斷
   const hasPr = (name: string) => exerciseSessionPr(rows, name, records[name]) != null
 
+  // 打開「⋯」選單：量按鈕到存檔列上緣的距離，不夠放整個選單（5 項 × 44px ≈ 230px）就往上開
+  const MENU_H = 236
+  const toggleMenu = (name: string, isOpen: boolean, trigger: HTMLElement) => {
+    if (isOpen) { setMenuFor(null); return }
+    const r = trigger.getBoundingClientRect()
+    const barTop = barRef.current?.getBoundingClientRect().top ?? window.innerHeight - barH
+    const headerBottom = headerRef.current?.getBoundingClientRect().bottom ?? 0
+    const below = barTop - r.bottom
+    const above = r.top - headerBottom
+    setMenuUp(below < MENU_H && above > below)
+    setMenuFor(name)
+  }
+
   // 「⋯」選單（展開卡與收起的未完成卡共用）
   const renderExerciseMenu = (name: string, doneLive: number, posClass: string) => {
     const idx = order.indexOf(name)
@@ -488,7 +503,8 @@ export default function SessionLogger({
     <div ref={scrollRef} role="dialog" aria-modal="true" aria-label={`記錄訓練：${title}`} className="fixed inset-0 z-[60] bg-page overflow-y-auto overscroll-contain">
       <div className="max-w-xl mx-auto" style={{ paddingTop: 'env(safe-area-inset-top)', paddingBottom: barH + 16 }}>
         {/* 頂列 */}
-        <div ref={headerRef} className="sticky top-0 z-10 bg-page">
+        {/* z-20：選單打開時的透明遮罩是 z-10，頂列要在它上面，「收起」才不用先點空白處（第七輪 2-2） */}
+        <div ref={headerRef} className="sticky top-0 z-20 bg-page">
           <div className="flex items-center justify-between px-4 pt-3 pb-2.5">
             <button type="button" onClick={summary ? onSummaryDone : onClose} className="flex items-center gap-0.5 text-sm font-medium text-primary-600 min-h-[44px] min-w-[56px]">
               <ChevronLeft size={18} aria-hidden="true" />收起
@@ -633,14 +649,14 @@ export default function SessionLogger({
                   </button>
                   <button
                     type="button"
-                    onClick={e => { e.stopPropagation(); setMenuFor(collapsedMenuOpen ? null : name) }}
+                    onClick={e => { e.stopPropagation(); toggleMenu(name, collapsedMenuOpen, e.currentTarget) }}
                     aria-label={`${name}：更多（略過／換動作）`}
                     aria-expanded={collapsedMenuOpen}
                     className="w-10 h-10 mr-1.5 shrink-0 rounded-[10px] inline-flex items-center justify-center text-slate-600 active:bg-page"
                   >
                     <MoreHorizontal size={20} aria-hidden="true" />
                   </button>
-                  {collapsedMenuOpen && renderExerciseMenu(name, doneLive, 'right-2 top-full mt-1')}
+                  {collapsedMenuOpen && renderExerciseMenu(name, doneLive, menuUp ? 'right-2 bottom-full mb-1' : 'right-2 top-full mt-1')}
                 </div>
               )
             }
@@ -661,7 +677,7 @@ export default function SessionLogger({
                     <span className="text-[13px] text-text-3 tabular-nums">{exIdx + 1} / {order.length}</span>
                     <button
                       type="button"
-                      onClick={() => setMenuFor(menuOpen ? null : name)}
+                      onClick={e => toggleMenu(name, menuOpen, e.currentTarget)}
                       aria-label={`${name}：更多（略過／換動作）`}
                       aria-expanded={menuOpen}
                       className="w-10 h-10 -my-2 -mr-1.5 rounded-[10px] inline-flex items-center justify-center text-slate-600 active:bg-page"
@@ -670,7 +686,7 @@ export default function SessionLogger({
                     </button>
                   </span>
                 </div>
-                {menuOpen && renderExerciseMenu(name, doneLive, 'right-3 top-12')}
+                {menuOpen && renderExerciseMenu(name, doneLive, menuUp ? 'right-3 bottom-[calc(100%-12px)]' : 'right-3 top-12')}
                 {(recordLine || m?.replacedFrom) && (
                   <p className="text-[13px] text-text-3 tabular-nums mt-0.5">
                     {[m?.replacedFrom ? `換自 ${m.replacedFrom}` : null, recordLine].filter(Boolean).join(' · ')}

@@ -400,7 +400,7 @@ export default function FoodSearch({ onAdd, clientId = '', editRequest = null }:
           )}
           {portion && (
             <p className="text-[13px] text-text-3 tabular-nums mt-2">
-              這份：蛋白 {portion.protein}g · 碳水 {portion.carbs}g · 脂肪 {portion.fat}g
+              這份：{portion.kcal != null ? <strong className="font-semibold text-slate-700">{portion.kcal} kcal</strong> : null}{portion.kcal != null ? ' · ' : ''}蛋白 {portion.protein}g · 碳水 {portion.carbs}g · 脂肪 {portion.fat}g
             </p>
           )}
           <button

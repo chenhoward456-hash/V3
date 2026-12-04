@@ -168,7 +168,7 @@ async function fetchQuarterData(
   const last7Training = trainingData.slice(-7)
   const suppCompliance = suppData.length > 0
     ? suppData.filter((s: { completed: boolean | null }) => s.completed).length / suppData.length
-    : 0
+    : null // 沒打卡紀錄＝沒資料（引擎不算進總分），不是 0%
 
   const healthScoreInput: HealthScoreInput = {
     wellnessLast7: last7Wellness.map((w: { sleep_quality: number | null; energy_level: number | null; mood: number | null; cognitive_clarity: number | null; stress_level: number | null }) => ({
@@ -214,7 +214,7 @@ async function fetchQuarterData(
     avgWeight: avg(weights),
     avgBodyFat: avg(bodyFats),
     labResults: labData as Array<{ test_name: string; value: number; unit: string; status: string; date: string }>,
-    supplementCompliance: suppCompliance,
+    supplementCompliance: suppCompliance ?? 0,
     trainingDaysPerWeek: Math.round(trainingDays / weeks * 10) / 10,
     avgSleepQuality: avg(sleepScores),
     avgEnergyLevel: avg(energyScores),

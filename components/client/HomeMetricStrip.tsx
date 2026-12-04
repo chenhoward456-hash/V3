@@ -116,10 +116,13 @@ export default function HomeMetricStrip({
           </div>
         ) : toGo != null ? (
           <div className="border-l border-t border-white/10 px-5 py-5">
-            <dt className="text-xs font-medium tracking-widest text-slate-400">距目標</dt>
+            {/* 「+2.8」容易被看成「多了 2.8」→ 直接寫「還要增／還要減」（第七輪 1-5，跟進度頁一致） */}
+            <dt className="text-xs font-medium tracking-widest text-slate-400">
+              {Math.abs(toGo) < 0.05 ? '距目標' : toGo > 0 ? '還要增' : '還要減'}
+            </dt>
             <dd className="mt-3 flex items-baseline gap-2 tabular-nums">
               <span className="text-[32px] font-medium leading-none tracking-[-0.04em]">
-                {Math.abs(toGo) < 0.05 ? '0' : `${toGo > 0 ? '+' : '−'}${Math.abs(toGo).toFixed(1)}`}
+                {Math.abs(toGo) < 0.05 ? '0' : Math.abs(toGo).toFixed(1)}
               </span>
               <span className="text-xs text-slate-400">kg</span>
             </dd>

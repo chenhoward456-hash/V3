@@ -634,9 +634,10 @@ const ruleEarlyFirstSteps: RuleFn = ({ nutrition, weightHistory }) => {
 
   return {
     id: 'early-first-steps',
-    emoji: '🎉',
-    title: '開始追蹤了！',
-    description: `你已記錄 ${nutrition.length} 天飲食和體重。持續記錄 7 天後，系統就能分析你的飲食與身體狀態之間的關聯。`,
+    emoji: '📝',
+    // 不用新手口吻：老學員只是最近記得少，也會走到這條（第八輪走查 A12-4）
+    title: '再多記幾天就能分析',
+    description: `最近只有 ${nutrition.length} 天的飲食紀錄。連續記 7 天飲食＋體重，系統就能分析你吃的跟身體變化的關係。`,
     suggestion: '目標：連續 7 天記錄飲食 + 體重，解鎖個人化分析。',
     category: 'trend',
     confidence: 'low',
