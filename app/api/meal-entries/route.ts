@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createServiceSupabase } from '@/lib/supabase'
 import { createErrorResponse, createSuccessResponse, rateLimit, getClientIP } from '@/lib/auth-middleware'
 import { denyInactiveClient } from '@/lib/active-client'
-import { validateMealItems, sumMealItems, r2, taipeiDateOf, type MealTotals } from '@/lib/meal-items'
+import { validateMealItems, sumMealItems, r2, taipeiDateOf } from '@/lib/meal-items'
+import { addMealToDay, freeEatenAt as freeEatenAtShared, MEAL_ENTRY_COLS, MEAL_TOTAL_COLS, MEAL_FIELD_MAP, pickDayTotals, type DayTotals } from '@/lib/meal-write'
 
 /**
  * 每餐明細 meal_entries（學員端）。
@@ -33,11 +34,11 @@ import { validateMealItems, sumMealItems, r2, taipeiDateOf, type MealTotals } fr
 const supabaseAdmin = createServiceSupabase()
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
-const ENTRY_COLS = 'id, date, eaten_at, name, grams, kcal, protein_g, carb_g, fat_g, created_at'
-const TOTAL_COLS = 'protein_grams, carbs_grams, fat_grams, calories'
+const ENTRY_COLS = MEAL_ENTRY_COLS
+const TOTAL_COLS = MEAL_TOTAL_COLS
 const SOURCES = ['manual', 'search', 'saved'] as const
 
-type Totals = { protein_grams: number | null; carbs_grams: number | null; fat_grams: number | null; calories: number | null }
+type Totals = DayTotals
 
 async function findClient(clientId: string, request: NextRequest, write: boolean) {
   const { data: client, error } = await supabaseAdmin
@@ -57,47 +58,17 @@ async function findClient(clientId: string, request: NextRequest, write: boolean
   return { client: client as { id: string } }
 }
 
-const pickTotals = (row: Record<string, unknown> | null): Totals | null =>
-  row
-    ? {
-        protein_grams: row.protein_grams == null ? null : Number(row.protein_grams),
-        carbs_grams: row.carbs_grams == null ? null : Number(row.carbs_grams),
-        fat_grams: row.fat_grams == null ? null : Number(row.fat_grams),
-        calories: row.calories == null ? null : Number(row.calories),
-      }
-    : null
-
-const FIELD_MAP: [keyof Totals, keyof MealTotals][] = [
-  ['protein_grams', 'protein'],
-  ['carbs_grams', 'carbs'],
-  ['fat_grams', 'fat'],
-  ['calories', 'kcal'],
-]
+const pickTotals = pickDayTotals
+const FIELD_MAP = MEAL_FIELD_MAP
 
 async function limited(request: NextRequest) {
   const { allowed } = await rateLimit(`meal-entries:${getClientIP(request)}`, 30, 60_000)
   return allowed ? null : NextResponse.json({ error: '請求過於頻繁，請稍後再試' }, { status: 429 })
 }
 
-/** 這個 eaten_at 已經被別餐用掉 → 往後挪 1ms，最多試 5 次（eaten_at 是一餐的 key）。except＝自己這餐原本的時間 */
-async function freeEatenAt(clientDbId: string, date: string, iso: string, except?: string): Promise<string | null> {
-  let t = Date.parse(iso)
-  for (let i = 0; i < 5; i++) {
-    const cand = new Date(t).toISOString()
-    if (except && Date.parse(except) === t) return cand
-    const { data, error } = await supabaseAdmin
-      .from('meal_entries')
-      .select('id')
-      .eq('client_id', clientDbId)
-      .eq('date', date)
-      .eq('eaten_at', cand)
-      .limit(1)
-    if (error) return null
-    if (!data || data.length === 0) return cand
-    t += 1
-  }
-  return null
-}
+/** 這個 eaten_at 已經被別餐用掉 → 往後挪 1ms（共用實作在 lib/meal-write.ts） */
+const freeEatenAt = (clientDbId: string, date: string, iso: string, except?: string) =>
+  freeEatenAtShared(supabaseAdmin, clientDbId, date, iso, except)
 
 export async function GET(request: NextRequest) {
   try {
@@ -151,88 +122,16 @@ export async function POST(request: NextRequest) {
     const v = validateMealItems(rawItems)
     if ('error' in v) return createErrorResponse(v.error, 400)
     const items = v.items
-    const meal = sumMealItems(items)
 
     const found = await findClient(clientId, request, true)
     if (found.response) return found.response
     const { client } = found
 
-    // 這一餐的 key：同一餐所有列用同一個 eaten_at。
-    // 學員改了時間 → 同一天（台北）才採用；格式錯或跨日一律用現在（不擋這餐）
-    let eatenAt = new Date().toISOString()
-    if (typeof rawEatenAt === 'string' && taipeiDateOf(rawEatenAt) === date) {
-      const free = await freeEatenAt(client.id, date, rawEatenAt)
-      if (free) eatenAt = free
-    }
+    // 兩步寫入（先加總數、再寫明細、失敗補償）抽到 lib/meal-write.ts，MCP log_meal 共用同一段
+    const result = await addMealToDay(supabaseAdmin, client.id, date, items, rawEatenAt)
+    if (!result.ok) return createErrorResponse(result.error, result.status)
 
-    // ── 第 1 步：先把這餐合計加進 nutrition_logs 當天總數（同 PATCH mode:add）──
-    const { data: existing, error: existingError } = await supabaseAdmin
-      .from('nutrition_logs')
-      .select(`id, ${TOTAL_COLS}`)
-      .eq('client_id', client.id)
-      .eq('date', date)
-      .maybeSingle()
-    if (existingError) return createErrorResponse('查詢飲食紀錄失敗', 500)
-
-    const prevRow = existing as Record<string, unknown> | null
-    const patch: Record<string, number> = {}
-    for (const [col, key] of FIELD_MAP) {
-      const prev = prevRow ? Number(prevRow[col] ?? 0) || 0 : 0
-      patch[col] = r2(prev + meal[key])
-    }
-
-    let saved: Record<string, unknown>
-    let undoTotals: () => PromiseLike<unknown>
-    if (prevRow) {
-      const logId = (existing as { id: string }).id
-      const { data, error } = await supabaseAdmin
-        .from('nutrition_logs')
-        .update(patch)
-        .eq('id', logId)
-        .select(TOTAL_COLS)
-        .single()
-      if (error || !data) return createErrorResponse('更新飲食紀錄失敗', 500)
-      saved = data
-      // 補償：四欄改回原值（原本 null 就回 null）
-      const restore: Record<string, number | null> = {}
-      for (const [col] of FIELD_MAP) restore[col] = prevRow[col] == null ? null : Number(prevRow[col])
-      undoTotals = () => supabaseAdmin.from('nutrition_logs').update(restore).eq('id', logId)
-    } else {
-      // ⚠️ 一定要顯式帶 compliant: null：DB 預設 true，不帶會被當成「今天達標」（見 nutrition-logs PATCH 註解）
-      const { data, error } = await supabaseAdmin
-        .from('nutrition_logs')
-        .insert({ client_id: client.id, date, compliant: null, ...patch })
-        .select(`id, ${TOTAL_COLS}`)
-        .single()
-      if (error || !data) return createErrorResponse('新增飲食紀錄失敗', 500)
-      saved = data
-      // 補償：刪掉剛建的那一列（只刪這個 client 的這個 id）
-      const logId = (data as { id: string }).id
-      undoTotals = () => supabaseAdmin.from('nutrition_logs').delete().eq('client_id', client.id).eq('id', logId)
-    }
-
-    // ── 第 2 步：寫明細；回錯就把剛加的總數還原（盡量）──
-    const { data: inserted, error: insertError } = await supabaseAdmin
-      .from('meal_entries')
-      .insert(items.map(it => ({
-        client_id: client.id,
-        date,
-        eaten_at: eatenAt,
-        food_id: null,
-        name: it.name,
-        grams: it.grams,
-        protein_g: it.protein_g,
-        carb_g: it.carb_g,
-        fat_g: it.fat_g,
-        kcal: it.kcal,
-      })))
-      .select(ENTRY_COLS)
-    if (insertError || !inserted) {
-      await undoTotals()
-      return createErrorResponse('記錄這餐失敗', 500)
-    }
-
-    return createSuccessResponse({ date, eaten_at: eatenAt, entries: inserted, meal, totals: pickTotals(saved) })
+    return createSuccessResponse({ date, eaten_at: result.eatenAt, entries: result.entries, meal: result.meal, totals: result.totals })
   } catch {
     return createErrorResponse('伺服器錯誤', 500)
   }

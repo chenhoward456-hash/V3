@@ -103,6 +103,23 @@ export async function rateLimit(key: string, maxRequests: number = 10, windowMs:
   return rateLimitInMemory(key, maxRequests, windowMs)
 }
 
+/**
+ * 嚴格版限流（2026-12-08，MCP 寫入用）：只用 Upstash，不退回 in-memory。
+ * Upstash 沒設定或呼叫失敗 → { allowed: false, unavailable: true }（fail closed）。
+ * 為什麼：serverless 每個實例各有一份記憶體，in-memory 限流擋不住寫入；
+ * MCP 寫的是正式資料庫，寧可暫停寫入也不要沒有上限。
+ */
+export async function rateLimitStrict(key: string, maxRequests: number, windowMs: number): Promise<{ allowed: boolean; remaining: number; unavailable?: boolean }> {
+  if (!upstashRedis) return { allowed: false, remaining: 0, unavailable: true }
+  try {
+    const windowSec = Math.ceil(windowMs / 1000)
+    const result = await getUpstashLimiter(maxRequests, windowSec).limit(key)
+    return { allowed: result.success, remaining: result.remaining }
+  } catch {
+    return { allowed: false, remaining: 0, unavailable: true }
+  }
+}
+
 // ===== Admin Session (HMAC-signed, stateless) =====
 const ADMIN_SESSION_DURATION = 24 * 60 * 60 * 1000 // 24 hours
 
