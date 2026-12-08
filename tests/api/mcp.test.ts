@@ -656,3 +656,72 @@ describe('稽核、冪等、日期', () => {
     expect(rows('body_composition')[0].date).toBe('2026-12-08')
   })
 })
+
+// ─────────────────────── log_sets：課表同義詞 → 存成課表名稱 ───────────────────────
+describe('log_sets 依當天課表改用標準名稱', () => {
+  // TODAY = 2026-12-08（週二）
+  const PLAN = {
+    days: [
+      { dayOfWeek: 2, label: 'D2 胸日 胸 + 肩 + 三頭', exercises: [{ name: '史密斯臥推' }, { name: '蝴蝶機夾胸' }, { name: '器械側平舉' }] },
+      { dayOfWeek: 4, label: 'D4 腿日', exercises: [{ name: '槓鈴背蹲' }] },
+    ],
+  }
+  const setPlan = (plan: unknown) => { rows('clients').find(c => c.id === CLIENT)!.training_plan = plan }
+
+  it('同義詞 → 存成課表上的名稱，回傳說明有改名', async () => {
+    setPlan(PLAN)
+    const r = await call('log_sets', {
+      training_type: 'chest',
+      sets: [
+        { exercise: '器械側飛鳥', weight_kg: 30, reps: 15 },
+        { exercise: 'Hammer 器械夾胸', weight_kg: 50, reps: 12 },
+        { exercise: '器械胸推', weight_kg: 60, reps: 10 },
+      ],
+    })
+    expect(r.status).toBe('ok')
+    const names = rows('training_sets').map(s => s.exercise_name)
+    expect(names).toEqual(['器械側平舉', '蝴蝶機夾胸', '器械胸推'])
+    expect(rows('training_sets')[0].muscle_group).toBe('delts_side')
+    expect(rows('training_sets')[1].muscle_group).toBe('chest')
+    expect(r.renamed).toEqual([
+      { from: '器械側飛鳥', to: '器械側平舉' },
+      { from: 'Hammer 器械夾胸', to: '蝴蝶機夾胸' },
+    ])
+    expect(r.message).toContain('照課表的名稱記：「器械側飛鳥」記成「器械側平舉」、「Hammer 器械夾胸」記成「蝴蝶機夾胸」')
+    expect(r.sets.map((s: { exercise: string }) => s.exercise)).toEqual(['器械側平舉', '蝴蝶機夾胸', '器械胸推'])
+  })
+
+  it('動作庫解析出的名稱是課表名稱的同義詞 → 也用課表名稱（課表寫 Hammer 器械夾胸、說「坐姿夾胸」）', async () => {
+    setPlan({ days: [{ dayOfWeek: 2, label: '胸日', exercises: [{ name: 'Hammer 器械夾胸' }] }] })
+    const r = await call('log_sets', { sets: [{ exercise: '坐姿夾胸', weight_kg: 50, reps: 12 }] })
+    expect(r.status).toBe('ok')
+    expect(rows('training_sets')[0]).toMatchObject({ exercise_name: 'Hammer 器械夾胸', muscle_group: 'chest' })
+    expect(r.renamed).toEqual([{ from: '坐姿夾胸', to: 'Hammer 器械夾胸' }])
+  })
+
+  it('use_as_is → 照原名存、不改名（語意維持）', async () => {
+    setPlan(PLAN)
+    const r = await call('log_sets', { sets: [{ exercise: '器械側飛鳥', weight_kg: 30, reps: 15, use_as_is: true }] })
+    expect(r.status).toBe('ok')
+    expect(rows('training_sets')[0].exercise_name).not.toBe('器械側平舉')
+    expect(r.renamed).toBeUndefined()
+    expect(r.message).not.toContain('照課表的名稱記')
+  })
+
+  it('沒課表／當天課表沒有對應動作 → 跟原本一樣（不改名、不多回 renamed）', async () => {
+    const a = await call('log_sets', { sets: [{ exercise: '平胸推', weight_kg: 80, reps: 10 }] })
+    expect(a.message).toBe('記好了：今天槓鈴臥推 80kg 第 1 組 10 下。今天還沒記訓練類型，要補的話告訴我是推、拉、腿還是哪一種。')
+    expect(a.renamed).toBeUndefined()
+    setPlan({ days: [{ dayOfWeek: 4, label: '胸日', exercises: [{ name: '器械側平舉' }] }] })
+    const b = await call('log_sets', { sets: [{ exercise: '平胸推', weight_kg: 80, reps: 9 }] })
+    expect(b.renamed).toBeUndefined()
+    expect(rows('training_sets').map(s => s.exercise_name)).toEqual(['槓鈴臥推', '槓鈴臥推'])
+  })
+
+  it('寫法跟課表一字不差 → 存課表名稱、不算改名', async () => {
+    setPlan(PLAN)
+    const r = await call('log_sets', { sets: [{ exercise: '器械側平舉', weight_kg: 30, reps: 15 }] })
+    expect(rows('training_sets')[0].exercise_name).toBe('器械側平舉')
+    expect(r.renamed).toBeUndefined()
+  })
+})
