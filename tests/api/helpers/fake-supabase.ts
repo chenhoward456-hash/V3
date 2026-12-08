@@ -1,6 +1,6 @@
 /**
  * 極簡的記憶體版 supabase-js（只支援 meal-entries／saved-meals／custom-foods 路由用到的鏈）：
- * from().select/insert/update/delete + eq/in/order/limit + single/maybeSingle + await。
+ * from().select/insert/update/delete + eq/in/gte/lt/lte/is/order/limit + single/maybeSingle + await。
  * failNext(table, op, skip?) 讓下一次（或放行 skip 次後）該表的該操作回 error，用來測二步寫入的補償。
  */
 
@@ -12,7 +12,7 @@ const uid = () => `00000000-0000-4000-8000-${String(++seq).padStart(12, '0')}`
 
 export function createFakeDb() {
   const tables: Record<string, Row[]> = {}
-  const failures: { table: string; op: Op; skip: number }[] = []
+  const failures: { table: string; op: Op; skip: number; code?: string }[] = []
   const log: { table: string; op: Op; payload?: unknown; filters: [string, string, unknown][] }[] = []
 
   const t = (name: string) => (tables[name] ??= [])
@@ -40,6 +40,10 @@ export function createFakeDb() {
     delete() { this.op = 'delete'; return this }
     eq(col: string, v: unknown) { this.filters.push(['eq', col, v]); return this }
     in(col: string, v: unknown[]) { this.filters.push(['in', col, v]); return this }
+    gte(col: string, v: unknown) { this.filters.push(['gte', col, v]); return this }
+    lt(col: string, v: unknown) { this.filters.push(['lt', col, v]); return this }
+    lte(col: string, v: unknown) { this.filters.push(['lte', col, v]); return this }
+    is(col: string, v: unknown) { this.filters.push(['is', col, v]); return this }
     order(col: string, o?: { ascending?: boolean }) { this.orders.push({ col, asc: o?.ascending !== false }); return this }
     limit(n: number) { this.limitN = n; return this }
     single() { this.mode = 'single'; return this }
@@ -49,6 +53,10 @@ export function createFakeDb() {
       return this.filters.every(([k, col, v]) => {
         if (k === 'eq') return r[col] === v
         if (k === 'in') return (v as unknown[]).includes(r[col])
+        if (k === 'gte') return r[col] != null && r[col] >= (v as never)
+        if (k === 'lt') return r[col] != null && r[col] < (v as never)
+        if (k === 'lte') return r[col] != null && r[col] <= (v as never)
+        if (k === 'is') return (r[col] ?? null) === v
         return true
       })
     }
@@ -64,8 +72,8 @@ export function createFakeDb() {
       if (fi >= 0 && failures[fi].skip > 0) {
         failures[fi].skip--
       } else if (fi >= 0) {
-        failures.splice(fi, 1)
-        return { data: null, error: { message: `forced ${this.op} failure on ${this.table}` } }
+        const f = failures.splice(fi, 1)[0]
+        return { data: null, error: { message: `forced ${this.op} failure on ${this.table}`, ...(f.code ? { code: f.code } : {}) } }
       }
       const rows = t(this.table)
       let result: Row[]
@@ -113,7 +121,7 @@ export function createFakeDb() {
     log,
     from: (name: string) => new Query(name),
     /** skip：先放行幾次同表同操作再失敗（例：skip 1 ＝ 第 2 次 update 才失敗，用來測「補償也失敗」） */
-    failNext: (table: string, op: Op, skip = 0) => { failures.push({ table, op, skip }) },
+    failNext: (table: string, op: Op, skip = 0, code?: string) => { failures.push({ table, op, skip, code }) },
     reset() {
       for (const k of Object.keys(tables)) delete tables[k]
       failures.length = 0
