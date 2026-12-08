@@ -188,7 +188,7 @@ export async function GET(request: NextRequest) {
 }
 
 // ─────────────────────────────────────────────
-// POST /api/training-sets  (upsert — delete + insert)
+// POST /api/training-sets  (insert 新組 → 刪掉被取代的舊組；見 replaceIds)
 // ─────────────────────────────────────────────
 export async function POST(request: NextRequest) {
   const ip = getClientIP(request)
@@ -200,7 +200,7 @@ export async function POST(request: NextRequest) {
     const parsed = validateBody(trainingSetsSchema, body)
     if (!parsed.success) return parsed.response
 
-    const { clientId, date, sets } = parsed.data
+    const { clientId, date, sets, replaceIds } = parsed.data
 
     const resolved = await resolveClientId(clientId)
     if (resolved.response) return resolved.response
@@ -224,20 +224,36 @@ export async function POST(request: NextRequest) {
       note: sanitizeTextField(s.note ?? null),
     }))
 
-    // Upsert strategy：整天覆蓋。
-    // 稽核 D5：原本「先刪再 insert」不在同一交易，insert 失敗就等於當天的組全被刪光。
-    // 改成：先記下舊列 id → insert 新列 → 成功後才刪舊列。insert 失敗時舊資料完整保留。
-    const { data: oldRows, error: oldError } = await supabaseAdmin
-      .from('training_sets')
-      .select('id')
-      .eq('client_id', resolvedId)
-      .eq('date', date)
+    // 要取代哪些舊列：
+    // - 有 replaceIds（現行記組畫面）→ 只取代「畫面載入過」的組；其他組（畫面開著時 AI 助理經 MCP 追加的）保留。
+    //   仍查一次 DB，只留真的屬於這個學員＋這一天的 id；有 id 對不到（已被別處換掉，或根本不是他的）→ 409 不寫。
+    // - 沒帶 replaceIds（舊版前端）→ 維持整天覆蓋。
+    // 稽核 D5：先記下舊列 id → insert 新列 → 成功後才刪舊列。insert 失敗時舊資料完整保留。
+    let oldIds: string[] = []
+    if (!replaceIds || replaceIds.length > 0) {
+      let oldQuery = supabaseAdmin
+        .from('training_sets')
+        .select('id')
+        .eq('client_id', resolvedId)
+        .eq('date', date)
+      if (replaceIds) oldQuery = oldQuery.in('id', replaceIds)
+      const { data: oldRows, error: oldError } = await oldQuery
 
-    if (oldError) {
-      logger.error('POST training_sets read-old failed', oldError)
-      return createErrorResponse('儲存訓練組數失敗（讀取舊資料）', 500)
+      if (oldError) {
+        logger.error('POST training_sets read-old failed', oldError)
+        return createErrorResponse('儲存訓練組數失敗（讀取舊資料）', 500)
+      }
+      oldIds = (oldRows ?? []).map((r: { id: string }) => r.id)
+
+      // 畫面載入過的組有些已經不在了 → 別的分頁／裝置在這之後存過檔（舊列被它換掉）。
+      // 這時照樣 insert 會讓整天的組變兩份 → 擋下來，不寫任何東西，叫前端重讀。
+      if (replaceIds && oldIds.length < new Set(replaceIds).size) {
+        return NextResponse.json({
+          error: '今天的訓練組數在別的地方更新過，請重新載入後再存',
+          code: 'STALE_SETS',
+        }, { status: 409 })
+      }
     }
-    const oldIds = (oldRows ?? []).map((r: { id: string }) => r.id)
 
     let inserted: unknown[] = []
     if (rows.length > 0) {
@@ -261,13 +277,17 @@ export async function POST(request: NextRequest) {
         .in('id', oldIds)
 
       if (deleteError) {
-        // 新資料已寫入、舊的沒刪掉 → 會重複。回錯誤讓學員再按一次（再存一次會把兩批都換掉）。
+        // 新資料已寫入、舊的沒刪掉 → 會重複。回錯誤讓學員再按一次。
+        // 新列 id 放進回應，前端下次存檔把「舊列＋這批新列」一起列進 replaceIds，才換得掉兩批。
         logger.error('POST training_sets delete-old failed', deleteError)
-        return createErrorResponse('儲存訓練組數失敗（清除舊資料）', 500)
+        return NextResponse.json({
+          error: '儲存訓練組數失敗（清除舊資料）',
+          insertedIds: (inserted as Array<{ id?: string }>).map(r => r.id).filter(Boolean),
+        }, { status: 500 })
       }
     }
 
-    // If sets array is empty, the delete above is all we need (clear the day)
+    // sets 空陣列 → 只做上面的刪除（有 replaceIds：清掉那些組；沒有：清整天）
     if (rows.length === 0) {
       return createSuccessResponse([], '訓練組數已清除')
     }

@@ -180,6 +180,11 @@ export interface SessionDraft {
   updatedAt: number
   rows: SessionSetRow[]
   meta: Record<string, SessionExerciseMeta>
+  /**
+   * 這份草稿建立時，畫面載入過的 DB 組（training_sets.id）。存檔只取代這些組。
+   * 舊草稿沒有 → 退回舊規則（見 mergeDraftWithSaved）。
+   */
+  loadedIds?: string[]
 }
 
 type DbSet = {
@@ -242,6 +247,69 @@ export function prevForSet(
   const last = lastByExercise[exercise]
   if (last) return { weight: toNum(last.weight), reps: last.reps ?? null }
   return { weight: null, reps: null }
+}
+
+/** DB 列的 id（只收字串；GET 回的是 training_sets.id） */
+export function savedSetIds(saved: Array<{ id?: unknown }>): string[] {
+  return saved.map(s => s.id).filter((id): id is string => typeof id === 'string' && id.length > 0)
+}
+
+/**
+ * 有草稿時，草稿列＋DB 今天已存的組要怎麼合：
+ * - 草稿有 loadedIds（新版）：草稿當時載入過的組已經在草稿裡 → 只把「之後才出現」的組（例：AI 助理經 MCP 追加）接在後面顯示。
+ * - 舊草稿（沒 loadedIds）或過期草稿（loadedIds 有的已不在 DB）：照舊規則，草稿沒有的動作才從 DB 補（同名動作以草稿為準）。
+ * 回傳的 loadedIds ＝ 這次畫面載入的全部 DB 組 → 存檔時只取代這些，之後再進來的組不會被刪。
+ */
+export function mergeDraftWithSaved(
+  draft: Pick<SessionDraft, 'rows' | 'loadedIds'>,
+  saved: Array<DbSet & { id?: unknown }>,
+  lastSameTypeSets: DbSet[],
+  lastByExercise: LastByExercise,
+): { rows: SessionSetRow[]; loadedIds: string[] } {
+  let extra: typeof saved
+  const savedIdSet = new Set(savedSetIds(saved))
+  // 草稿記得的組有的已經不在 DB → 別的分頁／裝置在草稿之後存過檔，DB 裡是它換上的新列。
+  // 這時照 id 合會把同一批組顯示兩份（草稿一份＋DB 新列一份）→ 退回舊規則：同名動作以草稿為準。
+  const stale = Array.isArray(draft.loadedIds) && draft.loadedIds.some(id => !savedIdSet.has(id))
+  if (Array.isArray(draft.loadedIds) && !stale) {
+    const known = new Set(draft.loadedIds)
+    extra = saved.filter(s => !(typeof s.id === 'string' && known.has(s.id)))
+  } else {
+    const inDraft = new Set(draft.rows.map(r => r.exercise_name))
+    extra = saved.filter(s => !inDraft.has(s.exercise_name))
+  }
+  return {
+    rows: [...draft.rows, ...rowsFromSaved(extra, lastSameTypeSets, lastByExercise)],
+    loadedIds: savedSetIds(saved),
+  }
+}
+
+/**
+ * 存檔結果不明（網路斷、回應讀不到）時，重讀 DB 後算出「下次存檔要取代哪些組」：
+ * - 上次送出的 replaceIds 裡還在 DB 的（存檔沒成功 → 舊列還在）
+ * - 加上 DB 裡跟這次送出內容一模一樣的新列（存檔其實成功 → 那些是自己剛寫的）
+ * 其他列（例：AI 助理經 MCP 追加）不算進去 → 下次存檔不會刪它們；剛寫的也不會重複一份。
+ */
+export function reconcileLoadedIds(
+  dbRows: Array<DbSet & { id?: unknown }>,
+  sentIds: readonly string[],
+  sent: ReadonlyArray<{ exercise_name: string; set_number: number; weight: number | null; reps: number | null; rpe: number | null; note: string | null }>,
+): string[] {
+  const key = (r: { exercise_name: string; set_number?: number | null; weight?: number | string | null; reps?: number | null; rpe?: number | string | null; note?: string | null }) =>
+    // note 不放進比對：伺服器存檔時會清掉 < > 等字元，送出的 note 跟 DB 的不一定一樣
+    [r.exercise_name, r.set_number ?? '', toNum(r.weight) ?? '', r.reps ?? '', toNum(r.rpe) ?? ''].join('|')
+  const pending = new Map<string, number>()
+  for (const s of sent) pending.set(key(s), (pending.get(key(s)) ?? 0) + 1)
+  const prev = new Set(sentIds)
+  const out: string[] = []
+  for (const r of dbRows) {
+    if (typeof r.id !== 'string' || !r.id) continue
+    if (prev.has(r.id)) { out.push(r.id); continue }
+    const k = key(r)
+    const n = pending.get(k) ?? 0
+    if (n > 0) { out.push(r.id); pending.set(k, n - 1) }
+  }
+  return out
 }
 
 /** 今天已存的組（DB）→ 記組列，全部算「已完成」（重新存檔時一起送，不會被整天覆蓋刪掉） */
@@ -696,7 +764,8 @@ export function restScrollDelta(p: {
 /**
  * 存檔 payload：只送「勾了」的組；set_number 以動作為單位連續編號（跟 expandSetRows 結果一致）。
  * 熱身組 note='熱身'、計時動作 note='計時'（照存，統計排除）；正式組帶回原本的 note。
- * ⚠️ /api/training-sets POST 是整天覆蓋 → rows 必須包含今天進畫面前已存的組（rowsFromSaved 已標 done）。
+ * ⚠️ /api/training-sets POST 會取代 replaceIds（畫面載入過的組）→ rows 必須包含這些組（rowsFromSaved 已標 done），
+ *    否則它們會被刪。畫面載入之後才寫進 DB 的組不在 replaceIds 裡，不受影響。
  */
 export function sessionRowsToPayload(rows: SessionSetRow[]): Array<{
   exercise_name: string
