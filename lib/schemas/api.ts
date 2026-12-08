@@ -67,6 +67,12 @@ export const trainingSetsSchema = z.object({
     is_main_lift: z.boolean().optional(),
     note: z.string().nullable().optional(),
   })).max(200, '單次最多 200 組'),
+  /**
+   * 這次存檔要取代的舊組（記組畫面載入時讀到的 training_sets.id）。
+   * 有帶 → 只刪這些 id，畫面載入之後才寫進來的組（例：AI 助理經 MCP 追加）保留。
+   * 沒帶 → 舊版前端（快取的 PWA）：維持整天覆蓋，否則它送的全天組會跟舊列重複。
+   */
+  replaceIds: z.array(z.string().uuid()).max(500).optional(),
 })
 
 /** POST /api/admin/notifications (mark read) */

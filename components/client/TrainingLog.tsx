@@ -14,6 +14,9 @@ import {
   type ExerciseRecord,
   type SessionSummary,
   rowsFromSaved,
+  mergeDraftWithSaved,
+  reconcileLoadedIds,
+  savedSetIds,
   rowsFromPlan,
   rowsFromLastSession,
   sessionRowsToPayload,
@@ -149,8 +152,11 @@ export default function TrainingLog({ todayTraining, trainingLogs, wellness, cli
   const [sessionRows, setSessionRows] = useState<SessionSetRow[]>([])
   const [sessionMeta, setSessionMeta] = useState<Record<string, SessionExerciseMeta>>({})
   const [sessionOpen, setSessionOpen] = useState(false)
-  // ok 之前不准存檔：training-sets POST 是整天覆蓋，沒讀到今天已存的組就送 = 把它們刪掉
+  // ok 之前不准存檔：沒讀到今天已存的組就送，畫面上就少了它們（存檔只取代 loadedIds，但學員會以為沒記到）
   const [sessionLoadState, setSessionLoadState] = useState<'idle' | 'loading' | 'ok' | 'error'>('idle')
+  // 畫面載入過的 DB 組（training_sets.id）。存檔送 replaceIds＝這些 → 只取代它們；
+  // 畫面開著時別處（AI 助理經 MCP）追加的組不在裡面，不會被刪。存檔成功後換成剛寫入的新列 id。
+  const [sessionLoadedIds, setSessionLoadedIds] = useState<string[]>([])
   const [sessionStartedAt, setSessionStartedAt] = useState<number | null>(null)
   // 學員動過（勾組／改數字）才寫草稿，避免「只是打開看」也跳「接著記」
   const [sessionDirty, setSessionDirty] = useState(false)
@@ -232,10 +238,10 @@ export default function TrainingLog({ todayTraining, trainingLogs, wellness, cli
 
         const draft = readSessionDraft(clientId, today)
         let rows: SessionSetRow[]
+        const loadedIds = savedSetIds(saved)
         if (draft && draft.rows.length > 0) {
-          // ⓪ 有草稿 → 接著記。草稿沒有、但 DB 今天已存的動作補在後面（存檔是整天覆蓋，不能漏）
-          const inDraft = new Set(draft.rows.map(r => r.exercise_name))
-          rows = [...draft.rows, ...rowsFromSaved(saved.filter(s => !inDraft.has(s.exercise_name)), prevRows, byExercise)]
+          // ⓪ 有草稿 → 接著記。草稿之後才進 DB 的組（例：AI 助理追加）接在後面顯示（見 mergeDraftWithSaved）
+          rows = mergeDraftWithSaved(draft, saved, prevRows, byExercise).rows
           // 逐動作合併：舊草稿的 meta 沒有 timed 等新欄位，不能整個蓋掉課表算出來的
           for (const [k, v] of Object.entries(draft.meta || {})) meta[k] = { ...meta[k], ...v }
           setSessionStartedAt(draft.startedAt)
@@ -258,6 +264,7 @@ export default function TrainingLog({ todayTraining, trainingLogs, wellness, cli
         // 加做動作（選配／每天都做）：DB 讀回的列不知道是不是加做 → 依課表標
         rows = markAddonRows(rows, new Set(Object.keys(meta).filter(k => meta[k]?.addon)))
         setSessionRows(rows)
+        setSessionLoadedIds(loadedIds)
         setSessionMeta(meta)
         setLastTypeRows(prevRows)
         setLastByExercise(byExercise)
@@ -289,8 +296,9 @@ export default function TrainingLog({ todayTraining, trainingLogs, wellness, cli
       updatedAt: Date.now(),
       rows: sessionRows,
       meta: sessionMeta,
+      loadedIds: sessionLoadedIds,
     })
-  }, [sessionRows, sessionDirty, sessionLoadState, clientId, today, form.training_type, sessionPlanDay, planDayOfWeek, sessionStartedAt, sessionMeta])
+  }, [sessionRows, sessionDirty, sessionLoadState, clientId, today, form.training_type, sessionPlanDay, planDayOfWeek, sessionStartedAt, sessionMeta, sessionLoadedIds])
 
   const openSession = () => {
     // 沒選類型時，用課表那一天推（記組存檔要有 training_type）
@@ -447,6 +455,29 @@ export default function TrainingLog({ todayTraining, trainingLogs, wellness, cli
     return { ...last, daysAgo }
   }, [form.training_type, trainingLogs, today])
 
+  /** 存檔結果不明時：重讀今天的組，算出下次存檔要取代哪些（見 reconcileLoadedIds）。讀不到就維持原樣 */
+  // 回傳 true＝對好了。對不上（讀不到）→ 記在 pendingResyncRef，下次存檔前先重讀，讀到才准送（不然可能再寫一份）
+  const pendingResyncRef = useRef<{ sentIds: string[]; sent: ReturnType<typeof sessionRowsToPayload> } | null>(null)
+  const resyncLoadedIds = async (sentIds: string[], sent: ReturnType<typeof sessionRowsToPayload>): Promise<boolean> => {
+    try {
+      const res = await fetch(`/api/training-sets?${new URLSearchParams({ clientId, date: today })}`)
+      if (res.ok) {
+        const json = await res.json()
+        const dbRows = json?.data?.sets
+        if (Array.isArray(dbRows)) {
+          setSessionLoadedIds(reconcileLoadedIds(dbRows, sentIds, sent))
+          pendingResyncRef.current = null
+          return true
+        }
+      }
+    } catch { /* 讀不到 → 下面記著 */ }
+    pendingResyncRef.current = { sentIds, sent }
+    return false
+  }
+
+  // 連點兩下：state 的 submitting 要等重畫才擋得住按鈕 → 用 ref 同步擋（兩次送同一批 replaceIds 會變兩份）
+  const submittingRef = useRef(false)
+
   /** fromSession = 從記組畫面按「完成訓練 · 存檔」（成功後顯示總結，不收起） */
   const handleSubmit = async (opts?: { fromSession?: boolean }) => {
     const fromSession = opts?.fromSession === true
@@ -454,6 +485,8 @@ export default function TrainingLog({ todayTraining, trainingLogs, wellness, cli
       showToast('請選擇訓練類型', 'error')
       return
     }
+    if (submittingRef.current) return
+    submittingRef.current = true
     // duration 和 RPE 不強制必填 — 有填更準，沒填不擋送出
     // 引擎有 fallback（duration 預設 45min、RPE 預設 6）
     setSubmitting(true)
@@ -505,19 +538,54 @@ export default function TrainingLog({ todayTraining, trainingLogs, wellness, cli
 
       // 儲存動作明細（如果有填）
       if (filledSets.length > 0) {
-        const setsRes = await fetch('/api/training-sets', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            clientId, date: today,
-            // 稽核 D5：set_number 以動作為單位連續編號（同動作兩列時不再各自從 1 開始）
-            // ⚠️ 整天覆蓋：filledSets 含進畫面前已存的組
-            sets: filledSets,
-          }),
-        })
-        if (!setsRes.ok) {
-          const setsErr = await setsRes.json().catch(() => ({}))
-          console.warn('training-sets save failed:', setsErr.error)
+        let sentIds = sessionLoadedIds
+        // 上次存檔結果不明、也還沒對回 DB → 先對；對不到就不送（伺服器可能已經有這批，再送會變兩份）
+        const pending = pendingResyncRef.current
+        if (pending) {
+          const res = await fetch(`/api/training-sets?${new URLSearchParams({ clientId, date: today })}`).catch(() => null)
+          const json = res?.ok ? await res.json().catch(() => null) : null
+          if (!Array.isArray(json?.data?.sets)) {
+            onMutate()
+            showToast('網路不穩，沒辦法確認上次各組有沒有存進去，請稍後再按一次儲存', 'error')
+            return
+          }
+          sentIds = reconcileLoadedIds(json.data.sets, pending.sentIds, pending.sent)
+          setSessionLoadedIds(sentIds)
+          pendingResyncRef.current = null
+        }
+        let setsRes: Response | null = null
+        try {
+          setsRes = await fetch('/api/training-sets', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              clientId, date: today,
+              // 稽核 D5：set_number 以動作為單位連續編號（同動作兩列時不再各自從 1 開始）
+              // filledSets 含進畫面前已存的組；replaceIds＝畫面載入過的組 → 只取代這些，別處追加的組保留
+              sets: filledSets,
+              replaceIds: sentIds,
+            }),
+          })
+        } catch { setsRes = null /* 網路斷：結果不明，下面重讀 DB */ }
+        const setsJson = setsRes ? await setsRes.json().catch(() => null) : null
+        if (setsRes?.ok && Array.isArray(setsJson?.data)) {
+          // 存檔成功：畫面上的組現在對應剛寫入的新列（舊列已刪）→ 再存一次要取代的是這批
+          setSessionLoadedIds(savedSetIds(setsJson.data))
+        } else if (setsRes?.status === 409 && setsJson?.code === 'STALE_SETS') {
+          // 別的分頁／裝置在這之後存過檔：伺服器什麼都沒寫。重讀今天的組（草稿留著，同名動作以草稿為準），學員確認後再存
+          onMutate()
+          showToast('今天的組在別的地方更新過，已重新載入，確認後再按一次儲存', 'error')
+          setReloadSeq(n => n + 1)
+          return
+        } else if (setsRes && !setsRes.ok && Array.isArray(setsJson?.insertedIds)) {
+          // 新組寫進去了、舊組沒刪掉 → 下次存檔要連這批一起取代，不然會重複
+          setSessionLoadedIds([...sentIds, ...savedSetIds(setsJson.insertedIds.map((id: unknown) => ({ id })))])
+        } else {
+          // 結果不明（沒收到回應／回應讀不到）：重讀今天的組，找出自己剛寫的，避免重存時重複
+          await resyncLoadedIds(sentIds, filledSets)
+        }
+        if (!setsRes?.ok) {
+          console.warn('training-sets save failed:', setsJson?.error)
           // 主紀錄存了、逐組明細沒存 → 要讓學員知道，不然組數對帳和進步追蹤少一天沒人發現（稽核 P-03）
           // 草稿留著，學員再按一次就好
           onMutate()
@@ -589,6 +657,7 @@ export default function TrainingLog({ todayTraining, trainingLogs, wellness, cli
     } catch (err: any) {
       showToast(err?.message || '提交失敗，請重試', 'error')
     } finally {
+      submittingRef.current = false
       setSubmitting(false)
     }
   }

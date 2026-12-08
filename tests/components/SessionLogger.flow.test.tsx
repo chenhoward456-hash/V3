@@ -5,7 +5,7 @@ import '@testing-library/jest-dom/vitest'
 import TrainingLog from '@/components/client/TrainingLog'
 import { sessionDraftKey } from '@/lib/workout-session'
 
-// 記組畫面 ② → 存檔：驗 payload 欄位不變、training-sets 送當天全部組、草稿存/清
+// 記組畫面 ② → 存檔：驗 payload 欄位不變、training-sets 送畫面上的組＋replaceIds（只取代載入過的組）、草稿存/清
 
 const mockShowToast = vi.fn()
 vi.mock('@/components/ui/Toast', () => ({ useToast: () => ({ showToast: mockShowToast }) }))
@@ -31,6 +31,8 @@ const plan = {
 }
 
 type Call = { url: string; init?: RequestInit }
+const SAVED_ID = 'aaaaaaaa-0000-4000-8000-000000000001'
+const MCP_ID = 'aaaaaaaa-0000-4000-8000-000000000002'
 let calls: Call[] = []
 
 const DEFAULT_LAST_SAME_TYPE = { date: '2026-11-26', sets: [
@@ -91,7 +93,7 @@ describe('SessionLogger 記組流程', () => {
 
   it('勾組 → 存草稿；存檔送一組一列、含今天已存的組；成功後清草稿', async () => {
     // 今天已存過一組硬舉（進畫面前）
-    setupFetch([{ exercise_name: '傳統硬舉', set_number: 1, weight: 140, reps: 6, rpe: 8, is_main_lift: true, muscle_group: null }])
+    setupFetch([{ id: SAVED_ID, exercise_name: '傳統硬舉', set_number: 1, weight: 140, reps: 6, rpe: 8, is_main_lift: true, muscle_group: null }])
     renderLog({ openSessionRequest: true })
 
     await waitFor(() => expect(screen.getByRole('dialog')).toBeInTheDocument())
@@ -125,6 +127,8 @@ describe('SessionLogger 記組流程', () => {
       { exercise_name: '傳統硬舉', muscle_group: null, set_number: 1, weight: 140, reps: 6, rpe: 8, is_main_lift: true, note: null },
       { exercise_name: '槓鈴划船', muscle_group: null, set_number: 1, weight: 80, reps: 8, rpe: null, is_main_lift: false, note: null },
     ])
+    // 只取代畫面載入過的那組（別處追加的組不在裡面 → 後端不刪）
+    expect(setsBody.replaceIds).toEqual([SAVED_ID])
     // F10：主項＝is_main_lift 的那組
     expect(logBody).toMatchObject({ compound_lift: '傳統硬舉', compound_weight: 140, compound_reps: 6 })
 
@@ -221,6 +225,161 @@ describe('SessionLogger 記組流程', () => {
     renderLog({ openSessionRequest: true })
     await waitFor(() => expect(screen.getByText(/1/, { selector: 'b' })).toBeInTheDocument())
     expect(screen.getAllByRole('button', { name: '取消第 1 組完成' }).length).toBe(1)
+  })
+
+  it('草稿之後 AI 助理（MCP）追加的組：畫面顯示、存檔一起送；replaceIds 含載入過的全部組', async () => {
+    // 草稿是在 DB 只有硬舉那組時開的（loadedIds=[SAVED_ID]）；之後 MCP 追加了一組引體向上
+    const draftRow = { id: 'r1', exercise_name: '傳統硬舉', muscle_group: '', weight: 140, reps: 6, rpe: 8, is_main_lift: true,
+      done: true, touched: true, prevWeight: null, prevReps: null }
+    window.localStorage.setItem(sessionDraftKey('test-client', DATE), JSON.stringify({
+      v: 1, date: DATE, trainingType: 'pull', planDow: 1, startedAt: Date.now(), updatedAt: Date.now(),
+      rows: [draftRow], meta: {}, loadedIds: [SAVED_ID],
+    }))
+    setupFetch([
+      { id: SAVED_ID, exercise_name: '傳統硬舉', set_number: 1, weight: 140, reps: 6, rpe: 8, is_main_lift: true, muscle_group: null },
+      { id: MCP_ID, exercise_name: '引體向上', set_number: 1, weight: null, reps: 10, rpe: null, is_main_lift: false, muscle_group: null },
+    ])
+    renderLog({ openSessionRequest: true })
+    await waitFor(() => expect(screen.getByRole('dialog')).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByRole('dialog')).toHaveTextContent('引體向上'))
+
+    fireEvent.click(screen.getByRole('button', { name: '完成訓練 · 存檔' }))
+    const skip = screen.queryByRole('button', { name: '沒做，直接存' })
+    if (skip) fireEvent.click(skip)
+    await waitFor(() => expect(calls.some(c => c.url === '/api/training-sets' && c.init?.method === 'POST')).toBe(true))
+    const setsBody = JSON.parse(String(calls.find(c => c.url === '/api/training-sets' && c.init?.method === 'POST')!.init!.body))
+    expect(setsBody.sets.map((x: any) => x.exercise_name)).toEqual(['傳統硬舉', '引體向上'])
+    expect(setsBody.replaceIds).toEqual([SAVED_ID, MCP_ID])
+  })
+
+  it('存檔其實成功但沒收到回應 → 重讀 DB 認領剛寫的組，再按一次不會重複', async () => {
+    const NEW_ID = 'aaaaaaaa-0000-4000-8000-000000000009'
+    const dbToday: any[] = [{ id: SAVED_ID, exercise_name: '傳統硬舉', set_number: 1, weight: 140, reps: 6, rpe: 8, is_main_lift: true, muscle_group: null }]
+    setupFetch(dbToday)
+    const base = globalThis.fetch
+    let postCount = 0
+    globalThis.fetch = vi.fn(async (url: any, init?: RequestInit) => {
+      if (String(url) === '/api/training-sets' && init?.method === 'POST') {
+        calls.push({ url: String(url), init })
+        postCount++
+        if (postCount === 1) {
+          // 伺服器寫入成功（舊列換成新列），但回應在路上斷了
+          dbToday.splice(0, dbToday.length,
+            { id: NEW_ID, exercise_name: '傳統硬舉', set_number: 1, weight: 140, reps: 6, rpe: 8, is_main_lift: true, muscle_group: null },
+            { id: MCP_ID, exercise_name: '引體向上', set_number: 1, weight: null, reps: 10, rpe: null, is_main_lift: false, muscle_group: null })
+          throw new TypeError('Failed to fetch')
+        }
+        return { ok: true, json: async () => ({ success: true, data: [] }) } as any
+      }
+      return (base as any)(url, init)
+    }) as any
+    renderLog({ openSessionRequest: true })
+    await waitFor(() => expect(screen.getByRole('heading', { name: '槓鈴划船' })).toBeInTheDocument())
+
+    const save = async () => {
+      fireEvent.click(screen.getByRole('button', { name: '完成訓練 · 存檔' }))
+      const skip = screen.queryByRole('button', { name: '沒做，直接存' })
+      if (skip) fireEvent.click(skip)
+    }
+    await save()
+    await waitFor(() => expect(mockShowToast).toHaveBeenCalledWith(expect.stringContaining('請再按一次儲存'), 'error'))
+    await save()
+    await waitFor(() => expect(postCount).toBe(2))
+    const posts = calls.filter(c => c.url === '/api/training-sets' && c.init?.method === 'POST')
+    expect(JSON.parse(String(posts[0].init!.body)).replaceIds).toEqual([SAVED_ID])
+    // 第二次：取代剛寫的那組（不重複），MCP 追加的引體向上不在裡面（不刪）
+    expect(JSON.parse(String(posts[1].init!.body)).replaceIds).toEqual([NEW_ID])
+  })
+
+  // 共用：攔 POST /api/training-sets，其他照 setupFetch；getFails() 為 true 時 GET 今天的組也斷網
+  const interceptSetsPost = (onPost: (n: number) => any, getFails: () => boolean = () => false) => {
+    const base = globalThis.fetch
+    let n = 0
+    globalThis.fetch = vi.fn(async (url: any, init?: RequestInit) => {
+      const u = String(url)
+      if (u === '/api/training-sets' && init?.method === 'POST') { calls.push({ url: u, init }); n++; return onPost(n) }
+      if (u.startsWith('/api/training-sets?') && getFails()) { calls.push({ url: u, init }); throw new TypeError('Failed to fetch') }
+      return (base as any)(url, init)
+    }) as any
+    return { count: () => n }
+  }
+  const saveSession = async () => {
+    fireEvent.click(screen.getByRole('button', { name: '完成訓練 · 存檔' }))
+    const skip = screen.queryByRole('button', { name: '沒做，直接存' })
+    if (skip) fireEvent.click(skip)
+  }
+  const postBodies = () => calls.filter(c => c.url === '/api/training-sets' && c.init?.method === 'POST').map(c => JSON.parse(String(c.init!.body)))
+  const todayGets = () => calls.filter(c => c.url.startsWith('/api/training-sets?')).length
+  const deadliftRow = (id: string) => ({ id, exercise_name: '傳統硬舉', set_number: 1, weight: 140, reps: 6, rpe: 8, is_main_lift: true, muscle_group: null })
+
+  it('別的分頁先存過（409）→ 重新載入今天的組、提示再存；不會再送一次', async () => {
+    setupFetch([deadliftRow(SAVED_ID)])
+    const post = interceptSetsPost(() => ({ ok: false, status: 409, json: async () => ({ error: 'x', code: 'STALE_SETS' }) }))
+    renderLog({ openSessionRequest: true })
+    await waitFor(() => expect(screen.getByRole('heading', { name: '槓鈴划船' })).toBeInTheDocument())
+    const getsBefore = todayGets()
+    await saveSession()
+    await waitFor(() => expect(mockShowToast).toHaveBeenCalledWith(expect.stringContaining('別的地方更新過'), 'error'))
+    await waitFor(() => expect(todayGets()).toBeGreaterThan(getsBefore))
+    await new Promise(r => setTimeout(r, 50))
+    expect(post.count()).toBe(1)
+  })
+
+  it('刪舊組失敗（500＋insertedIds）→ 下次存檔連舊組＋新組一起取代', async () => {
+    const NEW_ID = 'aaaaaaaa-0000-4000-8000-000000000009'
+    setupFetch([deadliftRow(SAVED_ID)])
+    const post = interceptSetsPost(n => n === 1
+      ? { ok: false, status: 500, json: async () => ({ error: 'x', insertedIds: [NEW_ID] }) }
+      : { ok: true, status: 200, json: async () => ({ success: true, data: [] }) })
+    renderLog({ openSessionRequest: true })
+    await waitFor(() => expect(screen.getByRole('heading', { name: '槓鈴划船' })).toBeInTheDocument())
+    await saveSession()
+    await waitFor(() => expect(mockShowToast).toHaveBeenCalledWith(expect.stringContaining('請再按一次儲存'), 'error'))
+    await saveSession()
+    await waitFor(() => expect(post.count()).toBe(2))
+    expect(postBodies()[1].replaceIds).toEqual([SAVED_ID, NEW_ID])
+  })
+
+  it('沒收到回應、重讀也失敗 → 下次存檔先重讀；還讀不到就不送，讀到才送且不重複', async () => {
+    const NEW_ID = 'aaaaaaaa-0000-4000-8000-000000000009'
+    const dbToday: any[] = [deadliftRow(SAVED_ID)]
+    setupFetch(dbToday)
+    let offline = false
+    const post = interceptSetsPost(n => {
+      if (n === 1) {
+        dbToday.splice(0, dbToday.length, deadliftRow(NEW_ID))   // 伺服器其實寫成功了
+        offline = true
+        throw new TypeError('Failed to fetch')
+      }
+      return { ok: true, status: 200, json: async () => ({ success: true, data: [] }) }
+    }, () => offline)
+    renderLog({ openSessionRequest: true })
+    await waitFor(() => expect(screen.getByRole('heading', { name: '槓鈴划船' })).toBeInTheDocument())
+    await saveSession()
+    await waitFor(() => expect(mockShowToast).toHaveBeenCalledWith(expect.stringContaining('請再按一次儲存'), 'error'))
+    // 還斷網：第二次按 → 不送
+    await saveSession()
+    await waitFor(() => expect(mockShowToast).toHaveBeenCalledWith(expect.stringContaining('網路不穩'), 'error'))
+    expect(post.count()).toBe(1)
+    // 網路回來：第三次按 → 先對回 DB，取代剛寫的那組
+    offline = false
+    await saveSession()
+    await waitFor(() => expect(post.count()).toBe(2))
+    expect(postBodies()[1].replaceIds).toEqual([NEW_ID])
+  })
+
+  it('連點兩下存檔只送一次', async () => {
+    setupFetch([])
+    renderLog({ openSessionRequest: true })
+    await waitFor(() => expect(screen.getByRole('heading', { name: '傳統硬舉' })).toBeInTheDocument())
+    for (const b of screen.getAllByRole('button', { name: /第 \d 組完成/ })) fireEvent.click(b)
+    const btn = screen.getByRole('button', { name: '完成訓練 · 存檔' })
+    fireEvent.click(btn)
+    const skip = screen.queryByRole('button', { name: '沒做，直接存' })
+    if (skip) { fireEvent.click(skip); fireEvent.click(skip) } else fireEvent.click(btn)
+    await waitFor(() => expect(calls.some(c => c.url === '/api/training-logs')).toBe(true))
+    await new Promise(r => setTimeout(r, 50))
+    expect(calls.filter(c => c.url === '/api/training-logs').length).toBe(1)
   })
 
   it('讀取中先畫課表骨架（灰階、不可勾、不能存），讀到後換成可勾畫面', async () => {
