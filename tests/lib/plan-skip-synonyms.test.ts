@@ -1,7 +1,8 @@
 /**
  * 2026-12-08 Howard 胸日：AI 助理經 MCP 補登 29 組，打開記組畫面時課表上名稱對不上的動作被當成沒做接在下面，
  * 按「完成訓練」跳「還有 N 組沒勾」。這裡鎖住：
- *  - 今天已存過組 → 課表剩下的動作預設「已略過」，remainingBreakdown 為空
+ *  - 這天的組是 MCP 寫的（skipRest）→ 課表剩下的動作預設「已略過」，remainingBreakdown 為空
+ *  - 學員自己在網頁存過組（沒 skipRest）→ 課表剩下的照常帶出、沒勾仍會確認
  *  - 今天沒存過組 → 維持原行為（課表照常帶出、沒勾仍會確認）
  *  - 同義詞比對（器械側飛鳥＝器械側平舉、Hammer 器械夾胸＝蝴蝶機夾胸）
  */
@@ -38,8 +39,8 @@ const SAVED = [
     .flatMap(n => [1, 2, 3].map(i => set(n, i))),
 ]
 
-describe('今天已存過組 → 課表剩下的動作自動略過', () => {
-  const rows = rowsForSavedDay(SAVED, PLAN, '史密斯上斜臥推', [], {})
+describe('這天的組是 AI 助理經 MCP 寫的（skipRest）→ 課表剩下的動作自動略過', () => {
+  const rows = rowsForSavedDay(SAVED, PLAN, '史密斯上斜臥推', [], {}, { skipRest: true })
 
   it('已存的組全部算完成、照原樣在前面', () => {
     const savedRows = rows.slice(0, SAVED.length)
@@ -75,7 +76,36 @@ describe('今天已存過組 → 課表剩下的動作自動略過', () => {
   })
 
   it('沒有課表 → 只有已存的組', () => {
-    expect(rowsForSavedDay(SAVED, [], null, [], {})).toHaveLength(SAVED.length)
+    expect(rowsForSavedDay(SAVED, [], null, [], {}, { skipRest: true })).toHaveLength(SAVED.length)
+  })
+})
+
+describe('學員自己在網頁存過組（練到一半先存檔）→ 課表剩下的照常帶出', () => {
+  const rows = rowsForSavedDay(SAVED, PLAN, '史密斯上斜臥推', [], {})
+  const extra = rows.slice(SAVED.length)
+
+  it('剩下的動作沒有略過、都沒勾（同義詞的照樣不重複補）', () => {
+    expect([...new Set(extra.map(r => r.exercise_name))]).toEqual([
+      '90/90 呼吸 + 左側承重（Left AIC 暖身）',
+      '史密斯上斜臥推',
+      '史密斯臥推',
+      '懸吊舉腿',
+    ])
+    expect(extra.some(r => r.skipped)).toBe(false)
+    expect(extra.every(r => !r.done)).toBe(true)
+  })
+
+  it('remainingBreakdown 列出剩下的 → 按完成訓練會跳確認卡', () => {
+    const b = remainingBreakdown(rows)
+    expect(b.workSets).toBe(4 + 3 + 3)
+    expect(b.timedExercises).toBe(1)
+    expect(b.items.map(i => i.name)).toContain('懸吊舉腿')
+  })
+
+  it('skipRest: false 跟不給一樣', () => {
+    // 列 id 每次隨機產生 → 拿掉 id 再比
+    const noId = (rs: typeof rows) => rs.map(({ id: _id, ...r }) => r)
+    expect(noId(rowsForSavedDay(SAVED, PLAN, '史密斯上斜臥推', [], {}, { skipRest: false }))).toEqual(noId(rows))
   })
 })
 

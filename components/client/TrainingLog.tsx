@@ -254,9 +254,10 @@ export default function TrainingLog({ todayTraining, trainingLogs, wellness, cli
           setSessionStartedAt(draft.startedAt)
           setSessionDirty(true)
         } else if (saved.length > 0) {
-          // ① 今天已經存過 → 照存的（全部算已完成）；課表上沒對應已存組的動作接在後面、預設「已略過」（可恢復）
+          // ① 今天已經存過 → 照存的（全部算已完成）；課表上沒對應已存組的動作接在後面
+          //   這天有 AI 助理經 MCP 寫入的組（API 的 mcpSetsToday）→ 預設「已略過」（可恢復）；學員自己存的 → 照常帶出
           // 名稱比對含同義詞（見 rowsForSavedDay／lib/exercise-synonyms.ts）
-          rows = rowsForSavedDay(saved, planExercises, mainLift, prevRows, byExercise)
+          rows = rowsForSavedDay(saved, planExercises, mainLift, prevRows, byExercise, { skipRest: data.data?.mcpSetsToday === true })
         } else if (planExercises.length > 0) {
           // ② 課表當骨架（動作與組數照課表），kg／次數先帶上次同位置那組
           rows = rowsFromPlan(planExercises, mainLift, prevRows, byExercise)
