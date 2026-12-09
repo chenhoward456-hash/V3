@@ -13,7 +13,8 @@ import {
   type SessionExerciseMeta,
   type ExerciseRecord,
   type SessionSummary,
-  rowsFromSaved,
+  rowsForSavedDay,
+  savedToPlanNames,
   mergeDraftWithSaved,
   reconcileLoadedIds,
   savedSetIds,
@@ -236,6 +237,12 @@ export default function TrainingLog({ todayTraining, trainingLogs, wellness, cli
           }
         }
 
+        // 已存的動作名稱是課表動作的同義詞（例：已存「器械側飛鳥」、課表「器械側平舉」）→ 沿用課表那格的處方／備註
+        const aliasOf = savedToPlanNames([...new Set(saved.map(s => String(s.exercise_name ?? '')))], Object.keys(meta))
+        for (const [savedName, planName] of Object.entries(aliasOf)) {
+          if (!meta[savedName] && meta[planName]) meta[savedName] = meta[planName]
+        }
+
         const draft = readSessionDraft(clientId, today)
         let rows: SessionSetRow[]
         const loadedIds = savedSetIds(saved)
@@ -247,12 +254,10 @@ export default function TrainingLog({ todayTraining, trainingLogs, wellness, cli
           setSessionStartedAt(draft.startedAt)
           setSessionDirty(true)
         } else if (saved.length > 0) {
-          // ① 今天已經存過 → 照存的（全部算已完成），課表上還沒做的動作接在後面
-          const savedNames = new Set(saved.map(s => s.exercise_name))
-          rows = [
-            ...rowsFromSaved(saved, prevRows, byExercise),
-            ...rowsFromPlan(planExercises.filter(ex => !savedNames.has(ex?.name?.trim())), mainLift, prevRows, byExercise),
-          ]
+          // ① 今天已經存過 → 照存的（全部算已完成）；課表上沒對應已存組的動作接在後面
+          //   這天有 AI 助理經 MCP 寫入的組（API 的 mcpSetsToday）→ 預設「已略過」（可恢復）；學員自己存的 → 照常帶出
+          // 名稱比對含同義詞（見 rowsForSavedDay／lib/exercise-synonyms.ts）
+          rows = rowsForSavedDay(saved, planExercises, mainLift, prevRows, byExercise, { skipRest: data.data?.mcpSetsToday === true })
         } else if (planExercises.length > 0) {
           // ② 課表當骨架（動作與組數照課表），kg／次數先帶上次同位置那組
           rows = rowsFromPlan(planExercises, mainLift, prevRows, byExercise)

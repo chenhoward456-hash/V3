@@ -1,6 +1,7 @@
 /**
  * 極簡的記憶體版 supabase-js（只支援 meal-entries／saved-meals／custom-foods 路由用到的鏈）：
  * from().select/insert/update/delete + eq/in/gte/lt/lte/is/order/limit + single/maybeSingle + await。
+ * 篩選欄位可用 jsonb 路徑（例：eq('summary->input->>date', '2026-12-08')）。
  * failNext(table, op, skip?) 讓下一次（或放行 skip 次後）該表的該操作回 error，用來測二步寫入的補償。
  */
 
@@ -49,8 +50,17 @@ export function createFakeDb() {
     single() { this.mode = 'single'; return this }
     maybeSingle() { this.mode = 'maybe'; return this }
 
-    private match(r: Row) {
+    // 欄位支援 jsonb 路徑（'summary->input->>date'）：'->' 取物件、'->>' 取成字串
+    private val(r: Row, col: string) {
+      if (!col.includes('->')) return r[col]
+      const parts = col.split(/->>?/)
+      let cur: any = r[parts[0]]
+      for (const p of parts.slice(1)) cur = cur == null ? undefined : cur[p]
+      return col.includes('->>') && cur != null ? String(cur) : cur
+    }
+    private match(r0: Row) {
       return this.filters.every(([k, col, v]) => {
+        const r = { [col]: this.val(r0, col) } as Row
         if (k === 'eq') return r[col] === v
         if (k === 'in') return (v as unknown[]).includes(r[col])
         if (k === 'gte') return r[col] != null && r[col] >= (v as never)

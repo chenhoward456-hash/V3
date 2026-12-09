@@ -5,6 +5,7 @@ import { sanitizeTextField, rateLimit, getClientIP } from '@/lib/auth-middleware
 import { validateBody } from '@/lib/schemas/validate'
 import { trainingSetsSchema } from '@/lib/schemas/api'
 import { getClientAccessBlock } from '@/lib/active-client'
+import { mcpWroteSetsOnDate } from '@/lib/mcp/set-source'
 import { isWorkingSet } from '@/lib/training-set-kind'
 
 const logger = createLogger('api-training-sets')
@@ -170,10 +171,14 @@ export async function GET(request: NextRequest) {
       // 更舊日期的同名動作直接忽略
     }
 
+    // 這天有沒有 AI 助理經 MCP 寫入的組（記組畫面據此決定課表剩下的動作要不要預設「已略過」；見 lib/mcp/set-source.ts）
+    const mcpSetsToday = (todaySets ?? []).length > 0 ? await mcpWroteSetsOnDate(supabaseAdmin, resolvedId, date) : false
+
     return createSuccessResponse({
       client_id: resolvedId,
       date,
       sets: todaySets ?? [],
+      mcpSetsToday,
       lastSameType: {
         date: lastSameTypeDate,
         sets: lastSameTypeSets,

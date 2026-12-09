@@ -45,7 +45,7 @@ const DEFAULT_LAST_BY_EXERCISE: Record<string, any> = {
 
 function setupFetch(
   savedToday: any[] = [],
-  opts: { lastSameType?: { date: string | null; sets: any[] }; lastByExercise?: Record<string, any>; history?: any[] } = {}
+  opts: { lastSameType?: { date: string | null; sets: any[] }; lastByExercise?: Record<string, any>; history?: any[]; mcpSetsToday?: boolean } = {}
 ) {
   calls = []
   globalThis.fetch = vi.fn(async (url: any, init?: RequestInit) => {
@@ -57,6 +57,7 @@ function setupFetch(
     if (u.startsWith('/api/training-sets') && (!init || init.method !== 'POST')) {
       return json({ success: true, data: {
         sets: savedToday,
+        mcpSetsToday: opts.mcpSetsToday ?? false,
         lastSameType: opts.lastSameType ?? DEFAULT_LAST_SAME_TYPE,
         lastByExercise: opts.lastByExercise ?? DEFAULT_LAST_BY_EXERCISE,
       } }) as any
@@ -97,7 +98,7 @@ describe('SessionLogger 記組流程', () => {
     renderLog({ openSessionRequest: true })
 
     await waitFor(() => expect(screen.getByRole('dialog')).toBeInTheDocument())
-    // 硬舉已存 1 組＋課表剩下的槓鈴划船 2 組 → 第一張展開的是硬舉？已完成 1/1 → 展開划船
+    // 硬舉已存 1 組（學員自己存的）＋課表剩下的槓鈴划船 2 組 → 第一張展開的是硬舉？已完成 1/1 → 展開划船
     await waitFor(() => expect(screen.getByRole('heading', { name: '槓鈴划船' })).toBeInTheDocument())
 
     // 上次 80×8 已帶入 → 只點 ✓
@@ -141,6 +142,54 @@ describe('SessionLogger 記組流程', () => {
     expect(screen.getByRole('region', { name: '每個動作最佳組' })).toHaveTextContent('槓鈴划船80×8 · 1 組')
     fireEvent.click(screen.getByRole('button', { name: '完成' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  })
+
+  it('今天的組是 AI 助理經 MCP 寫的 → 課表剩下的動作預設已略過，按完成訓練直接存、不跳確認卡', async () => {
+    setupFetch([{ id: MCP_ID, exercise_name: '傳統硬舉', set_number: 1, weight: 140, reps: 6, rpe: 8, is_main_lift: true, muscle_group: null }], { mcpSetsToday: true })
+    renderLog({ openSessionRequest: true })
+    await screen.findByRole('button', { name: '恢復 槓鈴划船' })
+    expect(screen.getByText('已略過')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '完成訓練 · 存檔' }))
+    expect(screen.queryByRole('alertdialog', { name: '還有組沒勾' })).toBeNull()
+    await waitFor(() => expect(calls.some(c => c.url === '/api/training-sets' && c.init?.method === 'POST')).toBe(true))
+    const setsBody = JSON.parse(String(calls.find(c => c.url === '/api/training-sets' && c.init?.method === 'POST')!.init!.body))
+    // 略過的划船不送；已存的硬舉照送（取代載入過的那組）
+    expect(setsBody.sets.map((x: any) => x.exercise_name)).toEqual(['傳統硬舉'])
+    expect(setsBody.replaceIds).toEqual([MCP_ID])
+  })
+
+  it('MCP 寫的組＋學員自己存的組混在同一天 → 一樣預設略過課表剩下的動作', async () => {
+    setupFetch([
+      { id: MCP_ID, exercise_name: '傳統硬舉', set_number: 1, weight: 140, reps: 6, rpe: 8, is_main_lift: true, muscle_group: null },
+      { id: SAVED_ID, exercise_name: '傳統硬舉', set_number: 2, weight: 140, reps: 6, rpe: 8, is_main_lift: true, muscle_group: null },
+    ], { mcpSetsToday: true })
+    renderLog({ openSessionRequest: true })
+    await screen.findByRole('button', { name: '恢復 槓鈴划船' })
+    fireEvent.click(screen.getByRole('button', { name: '完成訓練 · 存檔' }))
+    expect(screen.queryByRole('alertdialog', { name: '還有組沒勾' })).toBeNull()
+    await waitFor(() => expect(calls.some(c => c.url === '/api/training-sets' && c.init?.method === 'POST')).toBe(true))
+  })
+
+  it('今天的組是學員自己在網頁存的（練到一半先存檔）→ 課表剩下的照常帶出、沒有已略過，沒勾按完成仍跳確認卡', async () => {
+    setupFetch([{ id: SAVED_ID, exercise_name: '傳統硬舉', set_number: 1, weight: 140, reps: 6, rpe: 8, is_main_lift: true, muscle_group: null }])
+    renderLog({ openSessionRequest: true })
+    await waitFor(() => expect(screen.getByRole('heading', { name: '槓鈴划船' })).toBeInTheDocument())
+    expect(screen.queryByText('已略過')).toBeNull()
+    expect(screen.queryByRole('button', { name: '恢復 槓鈴划船' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '完成訓練 · 存檔' }))
+    expect(screen.getByRole('alertdialog', { name: '還有組沒勾' })).toHaveTextContent('還有 2 組沒勾')
+    expect(calls.some(c => c.url === '/api/training-sets' && c.init?.method === 'POST')).toBe(false)
+  })
+
+  it('今天還沒存過組 → 課表照常帶出，沒勾按完成仍跳確認卡', async () => {
+    setupFetch([])
+    renderLog({ openSessionRequest: true })
+    await waitFor(() => expect(screen.getByRole('heading', { name: '傳統硬舉' })).toBeInTheDocument())
+    expect(screen.queryByText('已略過')).toBeNull()
+    fireEvent.click(screen.getAllByRole('button', { name: '第 1 組完成' })[0])
+    fireEvent.click(screen.getByRole('button', { name: '完成訓練 · 存檔' }))
+    expect(screen.getByRole('alertdialog', { name: '還有組沒勾' })).toHaveTextContent('還有 3 組沒勾')
+    expect(calls.some(c => c.url === '/api/training-sets' && c.init?.method === 'POST')).toBe(false)
   })
 
   it('全部勾完或略過 → 直接存（不跳確認）；略過的動作不送', async () => {

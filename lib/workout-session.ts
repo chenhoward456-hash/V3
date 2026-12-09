@@ -4,6 +4,7 @@
  */
 
 import { WARMUP_SET_NOTE, TIMED_SET_NOTE, DROP_SET_NOTE, isWorkingSet } from './training-set-kind'
+import { exerciseKey, findSameExercise } from './exercise-synonyms'
 
 /** 取字串裡第一個整數（"4"→4、"10-12"→10、"力竭前 2 下"→2）；沒有回 null */
 export function firstInt(s: string | number | null | undefined): number | null {
@@ -406,6 +407,47 @@ export function rowsFromPlan(
         }
       })
     })
+}
+
+/**
+ * 今天 DB 已經存過組、又沒有草稿時，記組畫面要開的列：
+ * - 已存的組照原樣（全部算已完成）
+ * - 課表上「沒有對應已存組」的動作照課表接在後面
+ *   - opts.skipRest＝true（這天有 AI 助理經 MCP 寫入的組，見 lib/mcp/set-source.ts）→ 預設標成「已略過」（摺疊顯示，可恢復），
+ *     按「完成訓練」不會因為這些動作跳「還有 N 組沒勾」確認卡。例：AI 助理補登了一整天，沒做的暖身不該被當成「還沒勾」。
+ *   - 否則（學員自己在網頁存過，例如練到一半先存檔）→ 照常帶出、可接著勾，沒勾按完成照樣確認（原行為）。
+ * 名稱比對用同義詞表（lib/exercise-synonyms.ts）：「器械側飛鳥」已存＝課表的「器械側平舉」做過了，不重複補。
+ * ⚠️ 今天還沒存過任何組 → 不走這支（照 rowsFromPlan 開課表、沒勾照樣確認）。
+ */
+export function rowsForSavedDay(
+  saved: DbSet[],
+  planExercises: { name: string; sets?: string; reps?: string; note?: string; optional?: boolean }[],
+  mainLift: string | null,
+  lastSameTypeSets: DbSet[],
+  lastByExercise: LastByExercise,
+  opts: { skipRest?: boolean } = {}
+): SessionSetRow[] {
+  const savedKeys = new Set(saved.map(s => exerciseKey(s.exercise_name)))
+  const rest = planExercises.filter(ex => ex?.name?.trim() && !savedKeys.has(exerciseKey(ex.name)))
+  const restRows = rowsFromPlan(rest, mainLift, lastSameTypeSets, lastByExercise)
+  return [
+    ...rowsFromSaved(saved, lastSameTypeSets, lastByExercise),
+    ...(opts.skipRest ? restRows.map(r => ({ ...r, skipped: true })) : restRows),
+  ]
+}
+
+/**
+ * 已存的動作名稱跟課表寫法不同但是同一個動作（同義詞）→ 回 { 已存名稱: 課表名稱 }，
+ * 讓畫面沿用課表那格的處方／教練備註／加做標記。名稱一字不差的不列。
+ */
+export function savedToPlanNames(savedNames: readonly string[], planNames: readonly string[]): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const n of savedNames) {
+    if (!n || planNames.includes(n)) continue
+    const hit = findSameExercise(n, planNames)
+    if (hit && hit !== n) out[n] = hit
+  }
+  return out
 }
 
 /**

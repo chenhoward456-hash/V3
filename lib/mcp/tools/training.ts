@@ -14,6 +14,8 @@ import { withAudit, type WrittenRow } from '../audit'
 import { resolveDate, spokenDate } from '../dates'
 import { resolveExerciseName, muscleGroupForCustom } from '../libraries'
 import { fail, type ToolContext, type ToolDef } from '../types'
+import { planDayOf, alternatePlanDayFor, labelToTrainingType } from '@/lib/training-split'
+import { findSameExercise, normalizeExerciseName } from '@/lib/exercise-synonyms'
 import { DATE_PROP, REQUEST_ID_PROP, requestIdSchema, parseArgs, cleanText, fmt } from './common'
 
 export const TRAINING_TYPES = ['push', 'pull', 'legs', 'full_body', 'upper_body', 'cardio', 'rest', 'chest', 'shoulder', 'arms'] as const
@@ -166,6 +168,41 @@ const setsSchema = z.object({
 
 type ExistingSet = { id: string; exercise_name: string; set_number: number; weight: number | null; reps: number | null; rpe: number | null; note: string | null }
 
+type PlanDay = { dayOfWeek: number; label?: string | null; exercises?: Array<{ name?: string | null } | null> | null }
+
+/** YYYY-MM-DD → 課表的星期（1=週一 … 7=週日） */
+const planDowOf = (date: string) => { const d = new Date(`${date}T12:00:00Z`).getUTCDay(); return d === 0 ? 7 : d }
+
+/**
+ * 當天課表上的動作名稱（給同義詞改名用）。依序：當天排的那堂 → label 註明「也可以在這天練」的那堂 → 同訓練類型的其他堂。
+ * 讀不到／沒課表 → []（只是不改名，不擋寫入）。
+ */
+async function planExerciseNames(ctx: ToolContext, date: string, trainingType: string | null): Promise<string[]> {
+  const { data, error } = await ctx.db.from('clients').select('training_plan').eq('id', ctx.caller.clientId).maybeSingle()
+  if (error || !data) return []
+  const plan = (data as { training_plan?: { days?: PlanDay[] | null } | null }).training_plan
+  const days = Array.isArray(plan?.days) ? plan!.days!.filter(d => d && typeof d.dayOfWeek === 'number') : []
+  if (days.length === 0) return []
+  const dow = planDowOf(date)
+  const ordered: PlanDay[] = []
+  const push = (d: PlanDay | null | undefined) => { if (d && !ordered.includes(d)) ordered.push(d) }
+  push(planDayOf({ days }, dow))
+  push(alternatePlanDayFor({ days }, dow))
+  if (trainingType) for (const d of days) if (labelToTrainingType(d.label) === trainingType) push(d)
+  const out: string[] = []
+  for (const d of ordered) for (const ex of d.exercises ?? []) {
+    const n = typeof ex?.name === 'string' ? ex.name.trim() : ''
+    if (n && !out.includes(n)) out.push(n)
+  }
+  return out
+}
+
+/** 課表名稱的部位：動作庫對得到用動作庫的，否則從訓練量對照表推 */
+function muscleGroupOfPlanName(name: string): string | null {
+  const r = resolveExerciseName(name)
+  return r.status === 'ok' ? r.exercise.muscle_group : muscleGroupForCustom(name)
+}
+
 export const logSetsTool: ToolDef = {
   name: 'log_sets',
   title: '記訓練組數',
@@ -174,6 +211,7 @@ export const logSetsTool: ToolDef = {
     '記錄重訓的組數（每組：動作、重量公斤、次數，可加 RPE 與備註）。只追加，不會刪除或覆蓋已經記的組。' +
     '可以順便帶 training_type：那天還沒有訓練紀錄就自動建立（例如 chest＝胸日）；已經有就掛上去、不改。' +
     'exercise 用口語名稱即可（伺服器對到動作庫標準名；對不到回 needs_choice／not_found，不寫）。' +
+    '名稱若是當天課表某動作的同義詞（例：器械側飛鳥＝課表的器械側平舉），會存成課表上的名稱，回傳的 data.renamed 會列出改了哪些；use_as_is 的組照原名存、不改。' +
     'set_number 選填：使用者有說「第幾組」才帶（例如只報第 2、3 組）；沒帶就自動接在那天該動作最後一組之後。' +
     '帶的組號那天已經記過 → 回 conflict，整批都不寫。缺重量或次數 → 回 needs_fields，不寫。' +
     '徒手動作（引體、伏地挺身等）重量請明確帶 0。主觀感受（例如「有點力竭」）放在該組的 note。' +
@@ -234,15 +272,33 @@ export const logSetsTool: ToolDef = {
     const clientId = ctx.caller.clientId
 
     // 1) 動作對名稱（有任何一個對不到就整批不寫）
+    // 名稱是當天課表某動作的同義詞（lib/exercise-synonyms.ts）→ 存成課表上的名稱，記組畫面才對得上、不會把課表那個當成沒做。
+    // use_as_is（使用者確認要用這個名字記）→ 照原名存，不改。
+    const planNames = sets.some(s => !s.use_as_is) ? await planExerciseNames(ctx, date, training_type ?? null) : []
     const names = new Map<string, { name: string; muscle_group: string | null }>()
+    const renamed: { from: string; to: string }[] = []
+    const noteRename = (from: string, to: string) => {
+      if (normalizeExerciseName(from) !== normalizeExerciseName(to) && !renamed.some(x => x.from === from)) renamed.push({ from, to })
+    }
     const choice: unknown[] = []
     const notFound: unknown[] = []
     for (const s of sets) {
       const key = `${s.exercise}|${s.use_as_is ? 1 : 0}`
       if (names.has(key)) continue
+      const planHit = s.use_as_is ? null : findSameExercise(s.exercise, planNames)
+      if (planHit) {
+        names.set(key, { name: planHit, muscle_group: muscleGroupOfPlanName(planHit) })
+        noteRename(s.exercise, planHit)
+        continue
+      }
       const r = resolveExerciseName(s.exercise)
-      if (r.status === 'ok') names.set(key, { name: r.exercise.name_zh, muscle_group: r.exercise.muscle_group })
-      else if (s.use_as_is) {
+      if (r.status === 'ok') {
+        const viaPlan = s.use_as_is ? null : findSameExercise(r.exercise.name_zh, planNames)
+        if (viaPlan && viaPlan !== r.exercise.name_zh) {
+          names.set(key, { name: viaPlan, muscle_group: r.exercise.muscle_group })
+          noteRename(s.exercise, viaPlan)
+        } else names.set(key, { name: r.exercise.name_zh, muscle_group: r.exercise.muscle_group })
+      } else if (s.use_as_is) {
         const name = cleanText(s.exercise, 100)
         if (!name) return fail('動作名稱無效')
         names.set(key, { name, muscle_group: muscleGroupForCustom(name) })
@@ -352,15 +408,19 @@ export const logSetsTool: ToolDef = {
       for (const r of inserted as { id: string }[]) rows.push({ table: 'training_sets', id: r.id })
 
       const head = dayType ? `${when}${typeDay(dayType)}，` : `${when}`
+      const renameNote = renamed.length > 0
+        ? `（照課表的名稱記：${renamed.map(x => `「${x.from}」記成「${x.to}」`).join('、')}。）`
+        : ''
       return {
         ok: true,
         rows,
         outcome: {
           status: 'ok',
-          message: `記好了：${head}${spokenSets(withNumbers)}。${sessionNote}`,
+          message: `記好了：${head}${spokenSets(withNumbers)}。${renameNote}${sessionNote}`,
           data: {
             date,
             session: sessionInfo,
+            ...(renamed.length > 0 ? { renamed } : {}),
             sets: withNumbers.map(s => ({ exercise: s.exercise_name, muscle_group: s.muscle_group, set_number: s.set_number, weight_kg: s.weight_kg, reps: s.reps, rpe: s.rpe ?? null, note: s.note })),
           },
         },
