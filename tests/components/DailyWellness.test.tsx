@@ -102,10 +102,10 @@ describe('DailyWellness', () => {
     renderWellness()
 
     // 核心三項 = 睡眠 / 精力 / 想不想練。各選一個分數即可解鎖送出。
-    // Sleep: 😌 (score 4), Energy: ⚡ (score 4), Training drive: 💪 (score 4)
-    fireEvent.click(screen.getByText('😌'))
-    fireEvent.click(screen.getByText('⚡'))
-    fireEvent.click(screen.getByText('💪'))
+    // Sleep 不錯 (4), Energy 充沛 (4), Training drive 想練 (4)
+    fireEvent.click(screen.getByText('不錯'))
+    fireEvent.click(screen.getByText('充沛'))
+    fireEvent.click(screen.getByText('想練'))
 
     const submitBtn = screen.getByText('記錄感受')
     expect(submitBtn).not.toBeDisabled()
@@ -116,9 +116,9 @@ describe('DailyWellness', () => {
     renderWellness()
 
     // Click to select
-    fireEvent.click(screen.getByText('😌'))
+    fireEvent.click(screen.getByText('不錯'))
     // Click again to deselect
-    fireEvent.click(screen.getByText('😌'))
+    fireEvent.click(screen.getByText('不錯'))
 
     // Submit should still be disabled (sleep deselected)
     const submitBtn = screen.getByText('記錄感受')
@@ -130,7 +130,7 @@ describe('DailyWellness', () => {
     renderWellness()
 
     // Select only sleep
-    fireEvent.click(screen.getByText('😌'))
+    fireEvent.click(screen.getByText('不錯'))
     // Force-enable button by removing disabled attribute check and calling handleSubmit
     // Actually the button is disabled so we can't click it.
     // The guard is in the button disabled prop, so we test the toast via a different path:
@@ -147,9 +147,9 @@ describe('DailyWellness', () => {
     renderWellness()
 
     // Fill all three core fields (sleep / energy / training drive)
-    fireEvent.click(screen.getByText('😌')) // sleep = 4
-    fireEvent.click(screen.getByText('⚡')) // energy = 4
-    fireEvent.click(screen.getByText('💪')) // training drive = 4
+    fireEvent.click(screen.getByText('不錯')) // sleep = 4
+    fireEvent.click(screen.getByText('充沛')) // energy = 4
+    fireEvent.click(screen.getByText('想練')) // training drive = 4
 
     const submitBtn = screen.getByText('記錄感受')
     fireEvent.click(submitBtn)
@@ -305,9 +305,9 @@ describe('DailyWellness', () => {
 
     renderWellness()
 
-    fireEvent.click(screen.getByText('😌'))
-    fireEvent.click(screen.getByText('⚡'))
-    fireEvent.click(screen.getByText('💪'))
+    fireEvent.click(screen.getByText('不錯'))
+    fireEvent.click(screen.getByText('充沛'))
+    fireEvent.click(screen.getByText('想練'))
 
     fireEvent.click(screen.getByText('記錄感受'))
 
@@ -324,9 +324,9 @@ describe('DailyWellness', () => {
 
     renderWellness()
 
-    fireEvent.click(screen.getByText('😌'))
-    fireEvent.click(screen.getByText('⚡'))
-    fireEvent.click(screen.getByText('💪'))
+    fireEvent.click(screen.getByText('不錯'))
+    fireEvent.click(screen.getByText('充沛'))
+    fireEvent.click(screen.getByText('想練'))
 
     fireEvent.click(screen.getByText('記錄感受'))
 
@@ -351,9 +351,9 @@ describe('DailyWellness', () => {
 
     renderWellness({ date: '2026-01-15' })
 
-    fireEvent.click(screen.getByText('😌'))
-    fireEvent.click(screen.getByText('⚡'))
-    fireEvent.click(screen.getByText('💪'))
+    fireEvent.click(screen.getByText('不錯'))
+    fireEvent.click(screen.getByText('充沛'))
+    fireEvent.click(screen.getByText('想練'))
 
     fireEvent.click(screen.getByText('記錄感受'))
 

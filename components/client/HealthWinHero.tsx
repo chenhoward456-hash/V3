@@ -92,9 +92,11 @@ export default function HealthWinHero({ code }: { code: string }) {
     : `${story.name} ${fmt(story.change!.from.value)} → ${fmt(story.change!.to.value)}，超過你自己的正常波動，是真的變好`
 
   return (
-    <section className="mb-4 overflow-hidden rounded-2xl bg-slate-950 text-white">
+    
+    <section className="mb-4 overflow-hidden rounded-2xl bg-white border border-slate-200 text-slate-900">
+      {/* 2026-12-12 Howard 拍板：墨色主卡只給首頁與今日課表；這張改白卡 */}
       <div className="px-6 pb-6 pt-6">
-        <p className="text-xs font-medium tracking-wide text-slate-400">教練的調整，血檢驗證了幾項</p>
+        <p className="text-xs font-medium tracking-wide text-slate-500">教練的調整，血檢驗證了幾項</p>
         <div className="mt-5 flex items-end gap-5">
           <div className="min-w-0 flex-1">
             {graded.length > 0 ? (
@@ -103,8 +105,8 @@ export default function HealthWinHero({ code }: { code: string }) {
                   <span className="text-[4.5rem] tracking-[-0.065em] sm:text-[5.5rem]">{hits.length}</span>
                   <span className="text-[1.75rem] font-normal tracking-tight text-slate-500"> / {graded.length}</span>
                 </p>
-                <p className="mt-3 flex items-center gap-2 text-sm text-slate-200">
-                  {hits.length > 0 && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" aria-hidden="true" />}
+                <p className="mt-3 flex items-center gap-2 text-sm text-slate-700">
+                  {hits.length > 0 && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500" aria-hidden="true" />}
                   項調整已驗證有效
                 </p>
               </>
@@ -113,16 +115,16 @@ export default function HealthWinHero({ code }: { code: string }) {
             )}
           </div>
           {waiting.length > 0 && (
-            <p className="w-[46%] shrink-0 border-l border-white/15 pl-5 text-xs leading-relaxed text-slate-400 tabular-nums">
-              <span className="block">還有 <span className="text-base font-semibold text-slate-200">{waiting.length}</span> 項</span>
-              <span className="my-1 block font-medium text-slate-200">{nextDate ? ` ${nextDate} ` : '下次'}</span>
+            <p className="w-[46%] shrink-0 border-l border-slate-200 pl-5 text-xs leading-relaxed text-slate-500 tabular-nums">
+              <span className="block">還有 <span className="text-base font-semibold text-slate-900">{waiting.length}</span> 項</span>
+              <span className="my-1 block font-medium text-slate-900">{nextDate ? ` ${nextDate} ` : '下次'}</span>
               <span className="block">抽血再驗</span>
             </p>
           )}
         </div>
       </div>
 
-      <div className="bg-white px-5 pb-3 pt-5 text-slate-900">
+      <div className="border-t border-slate-100 px-5 pb-3 pt-5 text-slate-900">
         <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
           <p className="text-sm font-semibold">
             {story.name}<span className="text-xs font-normal text-slate-500">{unit ? `（${unit}）` : ''}</span>
@@ -134,7 +136,7 @@ export default function HealthWinHero({ code }: { code: string }) {
         <WinChart points={story.points} target={heroHyp?.expected_value ?? null} unit={unit} win={heroHyp?.grade.status === 'confirmed'} />
       </div>
 
-      <p className="px-6 py-5 text-sm leading-relaxed text-slate-200">{sentence}</p>
+      <p className="border-t border-slate-100 px-6 py-5 text-sm leading-relaxed text-slate-700">{sentence}</p>
     </section>
   )
 }

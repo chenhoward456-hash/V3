@@ -15,51 +15,51 @@ interface DailyWellnessProps {
 }
 
 const SLEEP_OPTIONS = [
-  { score: 1, emoji: '😩', label: '很差' },
-  { score: 2, emoji: '😪', label: '不好' },
-  { score: 3, emoji: '😐', label: '普通' },
-  { score: 4, emoji: '😌', label: '不錯' },
-  { score: 5, emoji: '😴', label: '很好' },
+  { score: 1, label: '很差' },
+  { score: 2, label: '不好' },
+  { score: 3, label: '普通' },
+  { score: 4, label: '不錯' },
+  { score: 5, label: '很好' },
 ]
 
 const ENERGY_OPTIONS = [
-  { score: 1, emoji: '🪫', label: '沒電' },
-  { score: 2, emoji: '😓', label: '疲憊' },
-  { score: 3, emoji: '😐', label: '普通' },
-  { score: 4, emoji: '⚡', label: '充沛' },
-  { score: 5, emoji: '🔥', label: '滿滿' },
+  { score: 1, label: '沒電' },
+  { score: 2, label: '疲憊' },
+  { score: 3, label: '普通' },
+  { score: 4, label: '充沛' },
+  { score: 5, label: '滿滿' },
 ]
 
 const MOOD_OPTIONS = [
-  { score: 1, emoji: '😫', label: '很差' },
-  { score: 2, emoji: '😔', label: '不好' },
-  { score: 3, emoji: '😐', label: '普通' },
-  { score: 4, emoji: '😊', label: '不錯' },
-  { score: 5, emoji: '😄', label: '很好' },
+  { score: 1, label: '很差' },
+  { score: 2, label: '不好' },
+  { score: 3, label: '普通' },
+  { score: 4, label: '不錯' },
+  { score: 5, label: '很好' },
 ]
 
 const TRAINING_DRIVE_OPTIONS = [
-  { score: 1, emoji: '😩', label: '不想' },
-  { score: 2, emoji: '😔', label: '勉強' },
-  { score: 3, emoji: '😐', label: '普通' },
-  { score: 4, emoji: '💪', label: '想練' },
-  { score: 5, emoji: '🔥', label: '超想' },
+  { score: 1, label: '不想' },
+  { score: 2, label: '勉強' },
+  { score: 3, label: '普通' },
+  { score: 4, label: '想練' },
+  { score: 5, label: '超想' },
 ]
 
 const COGNITIVE_OPTIONS = [
-  { score: 1, emoji: '🌫️', label: '腦霧' },
-  { score: 2, emoji: '😵', label: '模糊' },
-  { score: 3, emoji: '😐', label: '普通' },
-  { score: 4, emoji: '🧠', label: '清晰' },
-  { score: 5, emoji: '✨', label: '極清' },
+  { score: 1, label: '腦霧' },
+  { score: 2, label: '模糊' },
+  { score: 3, label: '普通' },
+  { score: 4, label: '清晰' },
+  { score: 5, label: '極清' },
 ]
 
 const STRESS_OPTIONS = [
-  { score: 1, emoji: '😌', label: '很低' },
-  { score: 2, emoji: '🙂', label: '輕微' },
-  { score: 3, emoji: '😐', label: '中等' },
-  { score: 4, emoji: '😰', label: '偏高' },
-  { score: 5, emoji: '🤯', label: '極高' },
+  { score: 1, label: '很低' },
+  { score: 2, label: '輕微' },
+  { score: 3, label: '中等' },
+  { score: 4, label: '偏高' },
+  { score: 5, label: '極高' },
 ]
 
 export default function DailyWellness({ todayWellness, clientId, date, healthModeEnabled, gender, onMutate }: DailyWellnessProps) {
@@ -159,14 +159,14 @@ export default function DailyWellness({ todayWellness, clientId, date, healthMod
   }
 
   // 核心三項（所有模式必填）— 睡眠 / 精力 / 想不想練，是「今天該怎麼練」最相關的三個
-  const coreFields: { key: 'sleep_quality' | 'energy_level' | 'training_drive'; label: string; options: { score: number; emoji: string; label: string }[] }[] = [
+  const coreFields: { key: 'sleep_quality' | 'energy_level' | 'training_drive'; label: string; options: { score: number; label: string }[] }[] = [
     { key: 'sleep_quality',    label: '睡眠品質',   options: SLEEP_OPTIONS },
     { key: 'energy_level',     label: '精力水平',   options: ENERGY_OPTIONS },
     { key: 'training_drive',   label: '想不想練',   options: TRAINING_DRIVE_OPTIONS },
   ]
 
   // 進階指標（選填；心情、健康模式額外指標）
-  const extraFields: { key: 'mood' | 'cognitive_clarity' | 'stress_level'; label: string; options: { score: number; emoji: string; label: string }[]; groupLabel?: string }[] = [
+  const extraFields: { key: 'mood' | 'cognitive_clarity' | 'stress_level'; label: string; options: { score: number; label: string }[]; groupLabel?: string }[] = [
     { key: 'mood', label: '今日心情', options: MOOD_OPTIONS },
   ]
 
@@ -181,13 +181,9 @@ export default function DailyWellness({ todayWellness, clientId, date, healthMod
 
   // 快速摘要（已填寫的數據）
   const filledSummary = todayWellness ? (() => {
-    const items = []
-    if (todayWellness.sleep_quality) items.push(SLEEP_OPTIONS[todayWellness.sleep_quality - 1]?.emoji)
-    if (todayWellness.energy_level) items.push(ENERGY_OPTIONS[todayWellness.energy_level - 1]?.emoji)
-    if (todayWellness.training_drive) items.push(TRAINING_DRIVE_OPTIONS[todayWellness.training_drive - 1]?.emoji)
     const avg = [todayWellness.sleep_quality, todayWellness.energy_level, todayWellness.training_drive].filter(Boolean)
     const avgScore = avg.length > 0 ? (avg.reduce((a: number, b: number) => a + b, 0) / avg.length).toFixed(1) : null
-    return { emojis: items.join(' '), avgScore }
+    return { avgScore }
   })() : null
 
   return (
@@ -196,7 +192,6 @@ export default function DailyWellness({ todayWellness, clientId, date, healthMod
       <div className="flex items-center justify-end mb-5 empty:hidden">
         {todayWellness && filledSummary && (
           <div className="flex items-center gap-2">
-            <span className="text-sm">{filledSummary.emojis}</span>
             {filledSummary.avgScore && (
               <span className={`text-xs font-bold px-2 py-0.5 rounded-full tabular-nums ${
                 Number(filledSummary.avgScore) >= 4 ? 'bg-emerald-100 text-emerald-700' :
@@ -218,7 +213,7 @@ export default function DailyWellness({ todayWellness, clientId, date, healthMod
               {label} <span className="text-red-400 text-xs">*</span>
             </p>
             <div className="flex gap-2">
-              {options.map(({ score, emoji, label: optLabel }) => {
+              {options.map(({ score, label: optLabel }) => {
                 const selected = form[key] === score
                 return (
                   <button
@@ -230,8 +225,8 @@ export default function DailyWellness({ todayWellness, clientId, date, healthMod
                         : 'bg-gray-50 text-gray-600 hover:bg-gray-100'
                     }`}
                   >
-                    <span className="text-xl leading-none mb-1">{emoji}</span>
-                    <span className={`text-xs font-medium ${selected ? 'text-primary-100' : 'text-gray-400'}`}>{optLabel}</span>
+                    <span className="text-lg font-bold leading-none mb-1 tabular-nums">{score}</span>
+                    <span className={`text-xs font-medium ${selected ? 'text-primary-100' : 'text-text-3'}`}>{optLabel}</span>
                   </button>
                 )
               })}
@@ -260,7 +255,7 @@ export default function DailyWellness({ todayWellness, clientId, date, healthMod
                     )}
                     <p className="text-sm font-medium text-gray-700 mb-2">{label}</p>
                     <div className="flex gap-2">
-                      {options.map(({ score, emoji, label: optLabel }) => {
+                      {options.map(({ score, label: optLabel }) => {
                         const selected = form[key] === score
                         return (
                           <button
@@ -272,8 +267,8 @@ export default function DailyWellness({ todayWellness, clientId, date, healthMod
                                 : 'bg-gray-50 text-gray-600 hover:bg-gray-100'
                             }`}
                           >
-                            <span className="text-xl leading-none mb-1">{emoji}</span>
-                            <span className={`text-xs font-medium ${selected ? 'text-primary-100' : 'text-gray-400'}`}>{optLabel}</span>
+                            <span className="text-lg font-bold leading-none mb-1 tabular-nums">{score}</span>
+                            <span className={`text-xs font-medium ${selected ? 'text-primary-100' : 'text-text-3'}`}>{optLabel}</span>
                           </button>
                         )
                       })}
