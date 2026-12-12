@@ -28,7 +28,7 @@
 - **中性灰（其餘一切的底色）**：
   - 文字主 `#0f172a`(slate-900)、次 `#475569`(slate-600)、弱 `text-3` `#5B6B7F`（白底 5.45:1；取代 `#94a3b8`/`text-gray-400` 當弱字，後者只准當 placeholder/停用態）
   - 卡片底 `#ffffff`、頁底 `page` `#F5F6F7`（學員端全頁統一）、邊框 `#e2e8f0`(slate-200)、分隔 `#f1f5f9`(slate-100)
-- **墨色主卡（ink）**：每個畫面最多一張「主卡」可用墨色底 `ink-900` `#0E1A22`（面上次層 `ink-700` `#263138`、分隔 `ink-600` `#39434A`），上面的字用 `on-ink` `#F1F5F9`／弱字 `on-ink-muted` `#AEBBC6`／強調 `on-ink-accent` `#C9DCEB`。只給「今天該做什麼」這種主資訊（今日課表、今天還能吃），其餘卡片照舊白卡。
+- **墨色主卡（ink）**：每個畫面最多一張「主卡」可用墨色底 `ink-900` `#0E1A22`（面上次層 `ink-700` `#263138`、分隔 `ink-600` `#39434A`），上面的字用 `on-ink` `#F1F5F9`／弱字 `on-ink-muted` `#AEBBC6`／強調 `on-ink-accent` `#C9DCEB`。只給「今天該做什麼」這種主資訊（今日課表、今天還能吃），其餘卡片照舊白卡。**學員端現行只有兩張：首頁主卡（7 天平均體重）、計畫頁今日課表**；進度頁備賽作戰室、健康頁血檢驗證卡是進度資訊，一律白卡（2026-12-12 Howard 拍板）。
 - **營養素條**：蛋白/碳水/脂肪用海軍藍深淺（`macro-p` `#1E4A73`／`macro-c` `#3D6E9E`／`macro-f` `#8A9AAE`，軌道 `macro-track` `#E9EEF3`），不用紅黃綠。
 - **禁用**：紫、橙、靛、青、粉、teal、yellow 等裝飾色系（目前全站 13 色系 → 收斂成 藍 + 紅黃綠語意 + 灰）。漸層按鈕、彩色 icon 圓圈一律不用。
 - **狀態色點規範**：狀態優先用「中性卡 + 一顆小色點/小標籤」呈現，不要整片色底（見 TrainingLog 準備度卡的做法 commit 7341aab）。
@@ -42,7 +42,7 @@
 - **載入**：全走 next/font/google（Noto Sans TC 只載 400/500/600/700，display swap），不掛 CDN `<link>`。
 - （註：2026-06-13 原案寫「單一字族 Geist」，但 code 從未導入 Geist；2026-07-04 依實況+Howard 同意改記為 Noto Sans TC 優先。）
 - **字級（rem）**：hero 1.5、h2 1.25、h3 1.0625、body 0.875、label/caption 0.75、micro 0.6875。粗細：標題 600、內文 400、強調 500。
-- **emoji**：大幅減量，只留功能性（狀態/導覽），不要每個標題都掛。
+- **emoji**：大幅減量，只留功能性（狀態/導覽），不要每個標題都掛。 評分按鈕（每日感受）用 1–5 數字＋文字標籤，不用表情（2026-12-12 Howard 拍板：emoji 分不出 ⚡ 跟 🔥 誰高）。
 
 ## Spacing
 - **base unit**：8px（4px 為半階）。
@@ -74,4 +74,5 @@
 | 2026-07-04 | 字體北極星改為 **body 首選 Noto Sans TC**（Inter 為拉丁 fallback），標題 h1–h6/.doc-title 的 Playfair 後面補 Noto Sans TC fallback；並修正 Typography 段落與 code 實況不符的「單一字族 Geist」記載（Geist 從未進 code）。 | 中文渲染一致性：Playfair 無中文字形，中文標題會掉進系統明體、跟內文打架（docs/PRODUCT_AUDIT_RETENTION.md 早已標記）。Howard 2026-07-04 口頭同意，屬 2026-07-02 臨床決策包收尾。 |
 | 2026-07-11 | 全站 de-AI pass（commit a610292）：emoji 規範真正落地——標題 emoji 全拔、⚠️ 前綴移除（留語意色）、🟢🟡🔴 改 CSS 色點、/admin header 收斂成一實心藍＋ghost、表格 emoji 鏈改單字 chip、MY DATA 黑卡改白卡。保留：BottomNav 導覽、LINE/推播訊息內容、DailyWellness 評分表情按鈕（待議）。 | Howard：後台/儀表板「AI 感」稽核後拍板全修。emoji-as-icon 是 AI 生成介面最大特徵。 |
 | 2026-11-30 | 學員端訓練／飲食改版配色（Howard 2026-11-30 核准）：①墨色主卡 `ink-900 #0E1A22`（每畫面最多一張，承接學員頁既有 `#172026` 深色頭）；②學員端頁底統一 `page #F5F6F7`（取代 `#f8fafc`／`bg-gray-50` 混用）；③狀態色文字改 700 階 `ok #047857`／`warn #B45309`／`bad #BE123C`；④弱字 `text-3 #5B6B7F` 取代 `text-gray-400`；⑤最小字 12px。token 定義在 `tailwind.config.ts`。 | 舊狀態色與 `#94a3b8` 當小字對比不及格（3.2–3.8 / 2.5）；頁底三套色並存；墨色頭已在學員頁使用，正式寫進規範。設計稿：`gb_v3review_tmp/impl/mockups/`。 |
+| 2026-12-12 | 學員頁 UI 稽核收尾：①墨色主卡學員端只留首頁主卡＋今日課表，備賽作戰室／血檢驗證卡改白卡；②DailyWellness 評分按鈕 emoji → 1–5 數字＋標籤（結束 2026-07-11「待議」）。 | Howard：「照你建議改」。黑卡每個分頁一張＝不再代表「最重要」；emoji 沒有大小順序、不好算趨勢。 |
 | 2026-06-22 | 學員儀表板全面執行此規範（41 個 component 收斂）：殺光漸層（卡片→白底細灰框、按鈕→實心藍）、裝飾色（靛/紫/青/粉/橙/黃）一律轉中性灰、真狀態統一 emerald/amber/rose、卡片統一 `rounded-2xl p-5`。**順序重排**：一鍵打卡上移到判決卡之前、推播開通下移、移除體重/倒數/streak 重複顯示（備賽作戰室為單一真相）。實測 prod 0 漸層/0 裝飾色。| Howard：「重新沉一次儀表板美感+順序」、選「極簡臨床做到位」。**準則可演進**：強制紀律是手段，目的是 premium+好用；未做的獨立子頁（overview/help/timeline/showcase/welcome/upload）待後續。 |

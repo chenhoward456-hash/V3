@@ -86,7 +86,9 @@ function CompWarRoomInner({ bodyData, competitionDate, targetWeight, targetBodyF
   const weightGap = curWeight != null && targetWeight != null ? Math.abs(curWeight - targetWeight) : null
 
   return (
-    <div className="student-progress-panel bg-white border border-slate-200 rounded-2xl p-5 mb-4">
+    
+    <div className="bg-white border border-slate-200 rounded-2xl p-5 mb-4">
+      {/* 2026-12-12 Howard 拍板：墨色主卡只給首頁與今日課表；作戰室改白卡（拿掉 student-progress-panel 深色覆寫） */}
       <div className="flex items-center justify-between mb-3">
         <div className="flex items-center gap-2">
           <span className="text-base font-semibold text-gray-900">備賽作戰室</span>
@@ -113,7 +115,7 @@ function CompWarRoomInner({ bodyData, competitionDate, targetWeight, targetBodyF
             {weightGap != null && weightGap > 0 && <span className="text-gray-400">（差 {weightGap.toFixed(1)}）</span>}
           </p>
           {w?.projected != null ? (
-            <p className={`text-xs mt-1 font-medium ${wj ? (wj.ok ? 'text-emerald-600' : 'text-rose-500') : 'text-gray-500'}`}>
+            <p className={`text-xs mt-1 font-medium ${wj ? (wj.ok ? 'text-emerald-700' : 'text-rose-700') : 'text-gray-500'}`}>
               比賽日預測 <span className="tabular-nums">{w.projected.toFixed(1)} kg</span>{wj ? (wj.ok ? ' ✓ 達標' : `（仍差 ${(w.projected - (targetWeight ?? 0)).toFixed(1)}）`) : ''}
             </p>
           ) : slopeOnly != null ? (
@@ -131,7 +133,7 @@ function CompWarRoomInner({ bodyData, competitionDate, targetWeight, targetBodyF
       </div>
 
       {(curBf != null || bf) && (
-        <p className="text-[11px] text-amber-600 mt-3 leading-snug">
+        <p className="text-xs text-amber-700 mt-3 leading-snug">
           體脂 InBody 量{latePrep ? '，備賽後期' : ''}低碳→肝醣與水分↓→<b>體脂%被高估</b>，以體重＋外觀＋教練判斷為準。
         </p>
       )}
