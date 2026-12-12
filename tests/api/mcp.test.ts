@@ -166,7 +166,7 @@ describe('JSON-RPC 協定', () => {
 
     const list = await rpc('tools/list')
     const names = list.body.result.tools.map((t: { name: string }) => t.name).sort()
-    expect(names).toEqual(['log_meal', 'log_sets', 'log_training_session', 'log_weight', 'resolve_exercise', 'search_foods'])
+    expect(names).toEqual(['delete_meal', 'delete_sets', 'delete_weight', 'get_weekly_summary', 'list_my_records', 'log_meal', 'log_sets', 'log_training_session', 'log_weight', 'resolve_exercise', 'search_foods', 'update_set', 'update_training_session', 'update_weight'])
     for (const t of list.body.result.tools) {
       expect(JSON.stringify(t.inputSchema)).not.toMatch(/client_id|unique_code/)
       expect(t.description.length).toBeGreaterThan(20)

@@ -14,6 +14,7 @@ import { createServiceSupabase } from '@/lib/supabase'
 import { rateLimit, getClientIP } from '@/lib/auth-middleware'
 import { getClientAccessBlock } from '@/lib/active-client'
 import { resolveCaller } from './auth'
+import { issuerFor, resourceMetadataUrl } from './oauth'
 import { checkMcpRate } from './limits'
 import { findRecentRequest } from './audit'
 import { TOOLS, TOOL_BY_NAME } from './registry'
@@ -27,10 +28,13 @@ const MAX_BODY_BYTES = 64 * 1024
 const IDENTITY_KEYS = ['client_id', 'clientid', 'client', 'unique_code', 'uniquecode', 'user_id', 'userid']
 
 const INSTRUCTIONS =
-  'V3 Howard Protocol 的記錄工具（只能記錄「通行證本人」的資料，只新增、不能刪改）。' +
+  'V3 Howard Protocol 的記錄工具（只能查、記、改「登入者本人」的資料，14 天內）。' +
   '使用原則：1) 不確定就先問，不要猜份量、營養數字、重量或次數；工具回 needs_amount／needs_choice／needs_fields／not_found／conflict 時都沒有寫入，請照 message 問使用者再重送。' +
-  '2) 寫入成功後，把 message 念給使用者確認。3) 記錯了要修改或刪除，請使用者到 V3 網頁處理。' +
-  '4) 每次寫入請帶一個新的 request_id（例如 UUID），網路重送時才不會重複記。'
+  '2) 寫入成功後，把 message 念給使用者確認。' +
+  '3) 記錯要改或刪：先用 list_my_records 查出 meal_ref／set_id，再用 update_set、delete_sets、delete_meal、update_weight、delete_weight、update_training_session；' +
+  '改一餐的內容＝delete_meal 後再 log_meal。刪除前先跟使用者確認是哪一筆，不要自己猜。' +
+  '4) 每次寫入請帶一個新的 request_id（例如 UUID），網路重送時才不會重複記。' +
+  '5) 問「上週怎樣／這週總結」用 get_weekly_summary（體重七日平均、訓練量 vs 前一週）。'
 
 type Json = Record<string, unknown>
 type RpcId = string | number | null
@@ -55,7 +59,9 @@ export async function handleMcpPost(req: Request, deps: McpDeps = {}): Promise<R
     // 猜通行證：同一 IP 每 15 分鐘 30 次失敗後一律 429（通行證本身是 48 字元隨機字串，這只是多一道）
     const { allowed } = await rateLimit(`mcp:authfail:${getClientIP(req as never)}`, 30, 15 * 60_000)
     if (!allowed) return rpcError(null, -32001, 'Too many failed attempts', 429, { 'Retry-After': '900' })
-    return rpcError(null, -32001, 'Unauthorized', 401, { 'WWW-Authenticate': 'Bearer realm="v3-mcp"' })
+    // resource_metadata：claude.ai 自訂連接器靠它找到 OAuth 登入流程（lib/mcp/oauth.ts）
+    const meta = resourceMetadataUrl(issuerFor(req))
+    return rpcError(null, -32001, 'Unauthorized', 401, { 'WWW-Authenticate': `Bearer realm="v3-mcp", resource_metadata="${meta}"` })
   }
 
   // 2) JSON-RPC
@@ -107,7 +113,7 @@ export async function handleMcpPost(req: Request, deps: McpDeps = {}): Promise<R
           annotations: {
             title: t.title,
             readOnlyHint: t.kind === 'read',
-            destructiveHint: false,
+            destructiveHint: !!t.destructive,
             idempotentHint: false,
             openWorldHint: false,
           },

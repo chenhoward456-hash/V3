@@ -2023,7 +2023,7 @@ export async function GET(request: NextRequest) {
     const twDom = Number(today.slice(8, 10))
     const due = ['invariants', 'nurture-sequence']  // 每天
     if (twDow === 0) due.push('weekly')             // 週日：學員週報
-    if (twDow === 1) due.push('skip-review')        // 週一
+    if (twDow === 1) due.push('skip-review', 'weekly-summary') // 週一：引擎週掃描＋每週總結（體重七日均／訓練量）
     if (twDom === 1) due.push('monthly')            // 每月 1 號
     const base = process.env.NEXT_PUBLIC_SITE_URL || 'https://howard456.vercel.app'
     for (const job of due) {

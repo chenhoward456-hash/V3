@@ -3,7 +3,7 @@ import { createServiceSupabase } from '@/lib/supabase'
 import { createErrorResponse, createSuccessResponse, rateLimit, getClientIP } from '@/lib/auth-middleware'
 import { denyInactiveClient } from '@/lib/active-client'
 import { validateMealItems, sumMealItems, r2, taipeiDateOf } from '@/lib/meal-items'
-import { addMealToDay, freeEatenAt as freeEatenAtShared, MEAL_ENTRY_COLS, MEAL_TOTAL_COLS, MEAL_FIELD_MAP, pickDayTotals, type DayTotals } from '@/lib/meal-write'
+import { addMealToDay, removeMealFromDay, freeEatenAt as freeEatenAtShared, MEAL_ENTRY_COLS, MEAL_TOTAL_COLS, MEAL_FIELD_MAP, pickDayTotals, type DayTotals } from '@/lib/meal-write'
 
 /**
  * 每餐明細 meal_entries（學員端）。
@@ -156,67 +156,10 @@ export async function DELETE(request: NextRequest) {
     if (found.response) return found.response
     const { client } = found
 
-    // 只找得到自己的列（client_id 是查到的 client.id，不吃 body 傳來的任何 id）
-    // 整列都拿：第 2 步失敗時要原樣 insert 回去
-    const { data: rows, error: rowsError } = await supabaseAdmin
-      .from('meal_entries')
-      .select(ENTRY_COLS)
-      .eq('client_id', client.id)
-      .eq('date', date)
-      .eq('eaten_at', eatenAt)
-    if (rowsError) return createErrorResponse('查詢每餐明細失敗', 500)
-    if (!rows || rows.length === 0) return createErrorResponse('找不到這一餐', 404)
-
-    const meal = sumMealItems(rows)
-    const ids = rows.map((r: { id: string }) => r.id)
-
-    const { data: existing, error: existingError } = await supabaseAdmin
-      .from('nutrition_logs')
-      .select(`id, ${TOTAL_COLS}`)
-      .eq('client_id', client.id)
-      .eq('date', date)
-      .maybeSingle()
-    if (existingError) return createErrorResponse('查詢飲食紀錄失敗', 500)
-
-    // ── 第 1 步：先刪明細（只刪剛剛 select 到的這幾列）──
-    const { error: deleteError } = await supabaseAdmin
-      .from('meal_entries')
-      .delete()
-      .eq('client_id', client.id)
-      .in('id', ids)
-    if (deleteError) return createErrorResponse('刪除這餐失敗', 500)
-
-    // 補償：第 2 步回錯就把刪掉的列原樣 insert 回去（同 id、同 eaten_at → 還是同一餐）
-    const reinsert = () =>
-      supabaseAdmin
-        .from('meal_entries')
-        .insert(rows.map((r: Record<string, unknown>) => ({ ...r, client_id: client.id, food_id: null })))
-
-    // ── 第 2 步：從總數扣回（直接 update，不走 PATCH——PATCH 拒負值；每欄 max 0）──
-    let totals: Totals | null = pickTotals(existing)
-    if (existing) {
-      const prev = existing as Record<string, unknown>
-      const patch: Record<string, number> = {}
-      for (const [col, key] of FIELD_MAP) {
-        if (prev[col] == null) continue // 原本沒值就不動（不把 null 變 0）
-        patch[col] = Math.max(0, r2((Number(prev[col]) || 0) - meal[key]))
-      }
-      if (Object.keys(patch).length > 0) {
-        const { data, error } = await supabaseAdmin
-          .from('nutrition_logs')
-          .update(patch)
-          .eq('id', (existing as { id: string }).id)
-          .select(TOTAL_COLS)
-          .single()
-        if (error || !data) {
-          await reinsert()
-          return createErrorResponse('更新飲食紀錄失敗', 500)
-        }
-        totals = pickTotals(data)
-      }
-    }
-
-    return createSuccessResponse({ date, eaten_at: eatenAt, deleted: rows.length, meal, totals })
+    // 只動自己的列（client_id 是查到的 client.id，不吃 body 傳來的任何 id）；兩步順序與補償在 lib/meal-write.ts
+    const r = await removeMealFromDay(supabaseAdmin, client.id, date, eatenAt)
+    if (!r.ok) return createErrorResponse(r.error, r.status)
+    return createSuccessResponse({ date, eaten_at: eatenAt, deleted: r.deleted, meal: r.meal, totals: r.totals })
   } catch {
     return createErrorResponse('伺服器錯誤', 500)
   }

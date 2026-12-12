@@ -41,6 +41,8 @@ export interface ToolDef {
   title: string
   description: string
   kind: 'read' | 'write'
+  /** 會改或刪既有紀錄（tools/list 的 destructiveHint） */
+  destructive?: boolean
   /** JSON Schema（tools/list 用） */
   inputSchema: Record<string, unknown>
   run: (args: Record<string, unknown>, ctx: ToolContext) => Promise<ToolOutcome>

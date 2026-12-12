@@ -120,6 +120,20 @@ export async function rateLimitStrict(key: string, maxRequests: number, windowMs
   }
 }
 
+/**
+ * 一次性標記（2026-12-12，MCP OAuth 的授權碼／refresh token 只能用一次）：Upstash SET NX。
+ * 第一次 → 'ok'；用過 → 'used'；Upstash 沒設定或故障 → 'unavailable'（呼叫端要 fail closed）。
+ */
+export async function claimOnce(key: string, ttlSec: number): Promise<'ok' | 'used' | 'unavailable'> {
+  if (!upstashRedis) return 'unavailable'
+  try {
+    const r = await upstashRedis.set(`once:${key}`, '1', { nx: true, ex: Math.max(1, Math.ceil(ttlSec)) })
+    return r === 'OK' ? 'ok' : 'used'
+  } catch {
+    return 'unavailable'
+  }
+}
+
 // ===== Admin Session (HMAC-signed, stateless) =====
 const ADMIN_SESSION_DURATION = 24 * 60 * 60 * 1000 // 24 hours
 
