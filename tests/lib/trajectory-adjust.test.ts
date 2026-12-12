@@ -23,6 +23,11 @@ function dateInDays(days: number): string {
   return d.toISOString().split('T')[0]
 }
 
+// 備賽目標日：寫測試時（2026-08-16）距 2027-02-13 是 181 天。
+// 體重資料都是「今天往回推」，目標日寫死的話離目標越近、引擎算出的應有速度越快，
+// 結論會隨日期變（2026-12 起 V 字案例開始失敗）。改成永遠「今天 + 181 天」，保留原本的情境。
+const PREP_TARGET = dateInDays(181)
+
 // 基礎 cut 情境：82kg 平緩、目標 80kg、35 天 → 想砍約 -440 kcal/天（不撞 min_calories）
 function baseInput(overrides: Partial<TrajectoryInput> = {}): TrajectoryInput {
   return {
@@ -213,7 +218,7 @@ describe('階段轉換：8 週回歸被 V 字洗掉（2026-08-16 陳胤豪真實
   const base = {
     goalType: 'bulk' as const,
     targetWeight: 86,
-    targetDate: '2027-02-13',
+    targetDate: PREP_TARGET,
     currentCalories: 3000,
     currentProtein: 175,
     currentFat: 85,
@@ -259,7 +264,7 @@ describe('漏量的週不能把速度放大（稽核 E5）', () => {
   const tw = (weeksAgo: number) => new Date(Date.now() + 8 * 3600_000 - weeksAgo * 7 * 86400000).toISOString().slice(0, 10)
   it('6 週前 80、2 週前 79、本週 78.5 → 真實 −0.25 kg/週，不是 −0.75', () => {
     const r = computeTrajectoryAdjustment({
-      goalType: 'cut', targetWeight: 74, targetDate: '2027-02-13',
+      goalType: 'cut', targetWeight: 74, targetDate: PREP_TARGET,
       currentCalories: 2200, currentProtein: 170, currentFat: 60, currentCarbs: 240,
       currentCarbsTrainingDay: null, currentCarbsRestDay: null, gender: 'male', bounds: null, lastAdjustAt: null,
       bodyDataEntries: [{ date: tw(6), weight: 80 }, { date: tw(2), weight: 79 }, { date: tw(0), weight: 78.5 }],
@@ -275,7 +280,7 @@ describe('碳水卡在 50g 下限時熱量要跟著碳水走（稽核 E14）', (
   it('減脂中體重卻在漲 → 要砍，但碳水只剩 60g：熱量＝原熱量＋實際碳水變化×4', () => {
     const body = Array.from({ length: 50 }, (_, i) => ({ date: tw(49 - i), weight: 80 + i * 0.04 }))
     const r = computeTrajectoryAdjustment({
-      goalType: 'cut', targetWeight: 74, targetDate: '2027-02-13',
+      goalType: 'cut', targetWeight: 74, targetDate: PREP_TARGET,
       currentCalories: 1900, currentProtein: 170, currentFat: 60, currentCarbs: 60,
       currentCarbsTrainingDay: null, currentCarbsRestDay: null, gender: 'male', bounds: { min_calories: 1500 } as never, lastAdjustAt: null,
       bodyDataEntries: body,
