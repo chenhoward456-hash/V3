@@ -1441,15 +1441,17 @@ export default function StudentDashboard() {
             <div className="flex items-baseline justify-between gap-3">
               <div className="min-w-0">
                 <p className="text-xs text-slate-400 mb-0.5">我的目標</p>
-                <p className="text-sm text-gray-800 tabular-nums">
+                {/* flex-wrap：每段自己不斷行，段跟段之間可以換行（#268 把空白包進 nowrap，整行擠到「改目標」底下） */}
+                <p className="text-sm text-gray-800 tabular-nums flex flex-wrap gap-x-1.5">
                   <span className="whitespace-nowrap">{c.target_weight != null ? `${c.target_weight} kg` : '還沒設定'}</span>
-                  {c.target_date && <span className="text-slate-400 whitespace-nowrap"> · 目標日 {c.target_date}</span>}
+                  {c.target_date && <span className="text-slate-400 whitespace-nowrap">· 目標日 {c.target_date}</span>}
                   {/* 目標日 ≠ 比賽日（例：減脂起跑日 vs 上台日），兩個都標名字，免得看起來像日期打架 */}
                   {isCompetition && c.competition_date && c.competition_date !== c.target_date && (
-                    <span className="text-slate-400 whitespace-nowrap"> · 比賽 {c.competition_date}</span>
+                    <span className="text-slate-400 whitespace-nowrap">· 比賽 {c.competition_date}</span>
                   )}
                 </p>
               </div>
+              <div className="shrink-0 whitespace-nowrap">
               <MyGoalEditor
                 clientCode={c.unique_code}
                 currentWeight={latestBodyData?.weight != null ? Number(latestBodyData.weight) : null}
@@ -1457,6 +1459,7 @@ export default function StudentDashboard() {
                 targetDate={c.target_date ?? null}
                 onSaved={() => mutate()}
               />
+              </div>
             </div>
           </div>
         )}
