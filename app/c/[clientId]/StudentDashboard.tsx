@@ -1442,7 +1442,7 @@ export default function StudentDashboard() {
               <div className="min-w-0">
                 <p className="text-xs text-slate-400 mb-0.5">我的目標</p>
                 <p className="text-sm text-gray-800 tabular-nums">
-                  {c.target_weight != null ? `${c.target_weight} kg` : '還沒設定'}
+                  <span className="whitespace-nowrap">{c.target_weight != null ? `${c.target_weight} kg` : '還沒設定'}</span>
                   {c.target_date && <span className="text-slate-400 whitespace-nowrap"> · 目標日 {c.target_date}</span>}
                   {/* 目標日 ≠ 比賽日（例：減脂起跑日 vs 上台日），兩個都標名字，免得看起來像日期打架 */}
                   {isCompetition && c.competition_date && c.competition_date !== c.target_date && (
