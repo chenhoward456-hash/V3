@@ -192,8 +192,8 @@ export default function DailyWellness({ todayWellness, clientId, date, healthMod
 
   return (
     <div className="bg-white border border-slate-200 rounded-2xl p-5 mb-6">
-      <div className="flex items-center justify-between mb-5">
-        <h2 className="text-lg font-bold text-gray-900">每日感受</h2>
+      {/* 標題由外層 CollapsibleSection「每日感受」講，卡內不重複（2026-12-12 UI 稽核） */}
+      <div className="flex items-center justify-end mb-5 empty:hidden">
         {todayWellness && filledSummary && (
           <div className="flex items-center gap-2">
             <span className="text-sm">{filledSummary.emojis}</span>

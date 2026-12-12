@@ -137,9 +137,10 @@ describe('TrainingLog', () => {
   })
 
   // ---- Renders title ----
-  it('renders the training log heading', () => {
+  // 標題由外層 CollapsibleSection 講，卡內不重複（2026-12-12 UI 稽核）
+  it('does not repeat the training log heading inside the card', () => {
     renderTrainingLog()
-    expect(screen.getByText('訓練紀錄')).toBeInTheDocument()
+    expect(screen.queryByText('訓練紀錄')).not.toBeInTheDocument()
   })
 
   // ---- Renders training type buttons ----
@@ -610,9 +611,9 @@ describe('TrainingLog', () => {
   it('silently handles readiness fetch failure', async () => {
     mockFetch.mockRejectedValue(new Error('Network error'))
 
-    renderTrainingLog()
+    const { container } = renderTrainingLog()
 
-    expect(screen.getByText('訓練紀錄')).toBeInTheDocument()
+    expect(container.firstChild).not.toBeNull()
     expect(screen.queryByText(/恢復分數/)).not.toBeInTheDocument()
   })
 

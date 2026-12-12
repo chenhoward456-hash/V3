@@ -22,11 +22,12 @@ export default function LongevityTeaser({ code, onOpen }: { code: string; onOpen
           const waiting = hyps.filter(h => h.grade.status === 'pending' || h.grade.status === 'overdue')
           const graded = hyps.length - waiting.length
           const parts: string[] = []
-          if (real > 0) parts.push(`${real} 項有明顯變化`)
-          if (graded > 0) parts.push(`${graded} 個預測已對答案`)
+          // 白話：「預測／對答案」是內部說法，學員看不懂（2026-12-12 UI 稽核）
+          if (real > 0) parts.push(`${real} 項指標有明顯變化`)
+          if (graded > 0) parts.push(`${graded} 項調整已用血檢驗證`)
           if (waiting.length > 0) {
             const next = waiting.map(h => h.retest_by).filter(Boolean).sort()[0]
-            parts.push(next ? `${waiting.length} 個預測等 ${Number(next.slice(5, 7))}/${Number(next.slice(8, 10))} 抽血` : `${waiting.length} 個預測等重測`)
+            parts.push(next ? `${Number(next.slice(5, 7))}/${Number(next.slice(8, 10))} 抽血再驗 ${waiting.length} 項` : `下次抽血再驗 ${waiting.length} 項`)
           }
           if (parts.length === 0 && groups.length > 0) parts.push('目前都在正常波動內')
           if (parts.length) setLine(parts.join('・'))

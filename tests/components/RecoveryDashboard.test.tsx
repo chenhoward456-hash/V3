@@ -205,7 +205,7 @@ describe('RecoveryDashboard', () => {
     })
 
     // ACWR detail should NOT be visible yet
-    expect(screen.queryByText(/當前 ACWR/)).not.toBeInTheDocument()
+    expect(screen.queryByText('這週訓練量 vs 前幾週平均（負荷比）')).not.toBeInTheDocument()
 
     // Click to expand
     fireEvent.click(screen.getByText(/查看詳細分析/))
@@ -213,7 +213,7 @@ describe('RecoveryDashboard', () => {
     await waitFor(() => {
       expect(screen.getByText('收合詳細分析')).toBeInTheDocument()
       // ACWR data should now be visible
-      expect(screen.getByText(/當前 ACWR/)).toBeInTheDocument()
+      expect(screen.getByText('這週訓練量 vs 前幾週平均（負荷比）')).toBeInTheDocument()
       expect(screen.getByText('1.15')).toBeInTheDocument()
     })
 
@@ -222,7 +222,7 @@ describe('RecoveryDashboard', () => {
 
     await waitFor(() => {
       expect(screen.getByText(/查看詳細分析/)).toBeInTheDocument()
-      expect(screen.queryByText(/當前 ACWR/)).not.toBeInTheDocument()
+      expect(screen.queryByText('這週訓練量 vs 前幾週平均（負荷比）')).not.toBeInTheDocument()
     })
   })
 
@@ -298,7 +298,7 @@ describe('RecoveryDashboard', () => {
       expect(screen.getByText('神經系統')).toBeInTheDocument()
     })
     // ACWR / z-score 沒資料時不顯示對應區塊
-    expect(screen.queryByText(/當前 ACWR/)).not.toBeInTheDocument()
+    expect(screen.queryByText('這週訓練量 vs 前幾週平均（負荷比）')).not.toBeInTheDocument()
   })
 
   // ---- Re-fetches when clientId changes ----

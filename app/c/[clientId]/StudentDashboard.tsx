@@ -8,7 +8,7 @@ import dynamic from 'next/dynamic'
 import { useClientData, type Client, type ClientDataPayload } from '@/hooks/useClientData'
 import { useDashboardStats } from '@/hooks/useDashboardStats'
 import { useCoachMode } from '@/hooks/useCoachMode'
-import { Lock, ChevronDown, ChevronUp, ChevronRight, Scale, Utensils, Pill, Smile, Dumbbell, TrendingUp, HeartPulse, SlidersHorizontal, MessageSquare } from 'lucide-react'
+import { Lock, ChevronDown, ChevronRight, Scale, Utensils, Pill, Smile, Dumbbell, TrendingUp, HeartPulse, SlidersHorizontal, MessageSquare } from 'lucide-react'
 import BottomNav from '@/components/client/BottomNav'
 import HomeMetricStrip from '@/components/client/HomeMetricStrip'
 import homeStyles from './student-home.module.css'
@@ -202,6 +202,8 @@ export default function StudentDashboard() {
   // 真分頁：一次只顯示一個畫面（取代「一長卷到底」）。首頁=今日打卡+備賽進度，其餘各自進分頁。
   const [view, setView] = useState<'home' | 'data' | 'training' | 'lab' | 'more'>('home')
   const [showCoachSummary, setShowCoachSummary] = useState(false)
+  // 教練回饋超過 14 天：收成一行（DB 沒有 note 寫入時間，用 coach_last_viewed_at 當代理；2026-12-12 UI 稽核）
+  const [showOldCoachNote, setShowOldCoachNote] = useState(false)
   const [showAiChat, setShowAiChat] = useState(false)
   const [aiChatInitialPrompt, setAiChatInitialPrompt] = useState<string | undefined>()
   const [showPhaseSelector, setShowPhaseSelector] = useState(false)
@@ -211,7 +213,9 @@ export default function StudentDashboard() {
   const [cancellingSubscription, setCancellingSubscription] = useState(false)
   const [showCancelConfirm, setShowCancelConfirm] = useState(false)
   const [checklistDismissed, setChecklistDismissed] = useState(false)
-  const [showScrollTop, setShowScrollTop] = useState(false)
+  // AI 顧問浮鈕：往下滑時收起、往上滑或停在頂部時出現 —— 浮鈕停在固定位置一定會蓋到某張卡
+  //（2026-12-12 UI 稽核：首頁蓋到判定卡、更多頁蓋到推薦碼「複製」）
+  const [fabHidden, setFabHidden] = useState(false)
   const { showToast } = useToast()
 
   // 監聽血檢「問 AI」按鈕的 custom event
@@ -227,9 +231,16 @@ export default function StudentDashboard() {
     return () => window.removeEventListener('open-ai-chat', handler)
   }, [])
 
-  // 滾動超過 600px 顯示「回到頂部」按鈕
+  // 回到頂部：點底部分頁本來就會捲回頂（onTabClick），不再疊第二顆浮鈕
   useEffect(() => {
-    const onScroll = () => setShowScrollTop(window.scrollY > 600)
+    let lastY = window.scrollY
+    const onScroll = () => {
+      const y = window.scrollY
+      if (y < 120) setFabHidden(false)
+      else if (y > lastY + 6) setFabHidden(true)
+      else if (y < lastY - 6) setFabHidden(false)
+      lastY = y
+    }
     window.addEventListener('scroll', onScroll, { passive: true })
     return () => window.removeEventListener('scroll', onScroll)
   }, [])
@@ -943,6 +954,7 @@ export default function StudentDashboard() {
       weeklyTasks={c.weekly_tasks}
       hasAttention={!!c.status && c.status !== 'normal'}
       onOpenLab={() => { setView('lab'); window.scrollTo({ top: 0, behavior: 'smooth' }) }}
+      onOpenProgress={() => { setView('data'); window.scrollTo({ top: 0, behavior: 'smooth' }) }}
       // 看「近 14 天有沒有任何紀錄」，不看連續 streak（昨天沒記就歸零 → 兩天前量過體重也被說「還沒開始追蹤」）
       recentlyActive={overallStreak > 0 || hasRecentActivity(today, [
         clientData.bodyData, clientData.nutritionLogs, clientData.trainingLogs, clientData.wellness,
@@ -956,7 +968,7 @@ export default function StudentDashboard() {
     <div className={`min-h-screen bg-page ${view === 'home' ? homeStyles.home : tabStyles.shell}`}>
       {/* 法律同意 gate 已移至 app/c/[clientId]/layout.tsx（包住所有子頁，含血檢路由） */}
 
-      <div className={`max-w-4xl mx-auto px-4 pt-6 pb-24 ${view === 'home' ? homeStyles.content : tabStyles.content}`}>
+      <div className={`max-w-4xl mx-auto px-4 pt-6 pb-6 ${view === 'home' ? homeStyles.content : tabStyles.content}`}>
 
         {/* 訂閱狀態 Banner */}
         {c.expires_at && (() => {
@@ -1026,6 +1038,8 @@ export default function StudentDashboard() {
             isCoachMode={isCoachMode}
             hideStatusBadge={true}
             showCountdown={view === 'home'}
+            // 翻到過去某天時不管在哪個分頁都留著，才回得來「今天」
+            showDateNav={view === 'home' || view === 'training' || !isToday}
             selectedDate={selectedDate}
             isToday={isToday}
             today={today}
@@ -1429,7 +1443,11 @@ export default function StudentDashboard() {
                 <p className="text-xs text-slate-400 mb-0.5">我的目標</p>
                 <p className="text-sm text-gray-800 tabular-nums">
                   {c.target_weight != null ? `${c.target_weight} kg` : '還沒設定'}
-                  {c.target_date && <span className="text-slate-400"> · {c.target_date}</span>}
+                  {c.target_date && <span className="text-slate-400 whitespace-nowrap"> · 目標日 {c.target_date}</span>}
+                  {/* 目標日 ≠ 比賽日（例：減脂起跑日 vs 上台日），兩個都標名字，免得看起來像日期打架 */}
+                  {isCompetition && c.competition_date && c.competition_date !== c.target_date && (
+                    <span className="text-slate-400 whitespace-nowrap"> · 比賽 {c.competition_date}</span>
+                  )}
                 </p>
               </div>
               <MyGoalEditor
@@ -1648,8 +1666,7 @@ export default function StudentDashboard() {
         >
           <div className="flex items-center justify-between">
             <div>
-              <p className="text-[11px] uppercase tracking-[0.2em] text-slate-500 font-semibold">My Data</p>
-              <p className="text-lg font-bold tracking-tight mt-1 text-slate-900">完整數據儀表板</p>
+              <p className="text-lg font-bold tracking-tight text-slate-900">完整數據儀表板</p>
               <p className="text-xs text-slate-500 mt-0.5">趨勢、日曆、累積成果</p>
             </div>
             <span className="text-2xl text-primary-600 font-light">→</span>
@@ -2181,7 +2198,7 @@ export default function StudentDashboard() {
             <div className="flex items-center justify-between mb-2">
               <div className="flex items-center gap-2">
                 <MessageSquare size={18} className="text-slate-500" aria-hidden="true" />
-                <span className="text-xs font-semibold text-amber-700">教練回饋</span>
+                <span className="text-xs font-semibold text-slate-700">教練回饋</span>
               </div>
               {c.coach_last_viewed_at && (
                 <span className="text-[11px] text-gray-400">
@@ -2199,8 +2216,20 @@ export default function StudentDashboard() {
                 </span>
               )}
             </div>
-            {c.coach_weekly_note && <CoachNoteText note={c.coach_weekly_note as string} />}
-            {c.coach_summary && (
+            {(() => {
+              const viewedMs = c.coach_last_viewed_at ? Date.parse(c.coach_last_viewed_at as string) : NaN
+              const stale = Number.isFinite(viewedMs) && Date.now() - viewedMs > 14 * 86400000
+              if (stale && !showOldCoachNote) {
+                return (
+                  <button type="button" onClick={() => setShowOldCoachNote(true)} className="text-xs text-primary-700 underline underline-offset-2">
+                    超過兩週的舊回饋，點開看
+                  </button>
+                )
+              }
+              return (
+                <>
+                  {c.coach_weekly_note && <CoachNoteText note={c.coach_weekly_note as string} />}
+                  {c.coach_summary && (
               <>
                 <button
                   onClick={() => setShowCoachSummary(!showCoachSummary)}
@@ -2222,6 +2251,9 @@ export default function StudentDashboard() {
                 )}
               </>
             )}
+                </>
+              )
+            })()}
           </div>
         )}
 
@@ -2676,8 +2708,9 @@ export default function StudentDashboard() {
           onClick={() => setShowAiChat(true)}
           aria-label="AI 顧問"
           title="AI 顧問"
-          className="fixed z-40 w-12 h-12 bg-primary text-white rounded-full shadow-lg hover:bg-primary-700 transition-all hover:scale-105 active:scale-95 flex items-center justify-center"
+          className={`fixed z-40 w-12 h-12 bg-primary text-white rounded-full shadow-lg hover:bg-primary-700 transition-all duration-200 hover:scale-105 active:scale-95 flex items-center justify-center ${fabHidden ? 'translate-y-24 opacity-0 pointer-events-none' : ''}`}
           style={{ bottom: 'calc(70px + env(safe-area-inset-bottom))', right: '16px' }}
+          tabIndex={fabHidden ? -1 : 0}
         >
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
             <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
@@ -2821,23 +2854,9 @@ export default function StudentDashboard() {
         )
       })()}
 
-      {/* 回到頂部按鈕：有 AI 顧問浮鈕時疊在它正上方（AI 鈕底 70px＋高 48px＋間距 8px），兩顆不重疊、同一條中線 */}
-      {showScrollTop && (
-        <button
-          onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-          className="fixed z-40 w-10 h-10 rounded-full bg-white shadow-lg border border-gray-200 flex items-center justify-center hover:bg-gray-50 transition-opacity"
-          style={{
-            bottom: c.nutrition_enabled ? 'calc(126px + env(safe-area-inset-bottom))' : 'calc(70px + env(safe-area-inset-bottom))',
-            right: '20px',
-          }}
-          aria-label="回到頂部"
-        >
-          <ChevronUp size={20} className="text-gray-600" />
-        </button>
-      )}
 
-      {/* 法律連結 footer — pb-40：讓最後一張卡能捲到右下浮鈕（AI 顧問＋回到頂部）上面，不被蓋住 */}
-      <div className="max-w-4xl mx-auto px-4 pb-40 pt-4">
+      {/* 法律連結 footer — pb-24：底部導覽列高度＋安全區；浮鈕往下滑會收起，不必再留 160px 空白 */}
+      <div className="max-w-4xl mx-auto px-4 pb-24 pt-4">
         <div className="text-center text-xs text-gray-400 space-x-2 border-t border-gray-100 pt-3">
           <Link href="/terms" className="hover:underline">服務條款</Link>
           <span>·</span>

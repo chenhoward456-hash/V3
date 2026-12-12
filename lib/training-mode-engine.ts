@@ -466,7 +466,7 @@ export function getTrainingModeRecommendation(input: TrainingModeInput): Trainin
   // NEW: 過度訓練風險極高 → 強制 deload (Gabbett 2016)
   if (ra?.overtrainingRisk.riskLevel === 'very_high') {
     const config = MODE_CONFIG.deload
-    reasons.push({ signal: '過度訓練', emoji: '🚨', description: `過度訓練風險極高（ACWR ${ra.overtrainingRisk.acwr ?? '?'}），強制 deload` })
+    reasons.push({ signal: '過度訓練', emoji: '🚨', description: `這週練的量暴增、過度訓練風險很高，這週直接減量（負荷比 ${ra.overtrainingRisk.acwr ?? '?'}）` })
     return buildRecommendation('deload', config, reasons, geneticCorrections, 'high')
   }
 
@@ -542,11 +542,11 @@ export function getTrainingModeRecommendation(input: TrainingModeInput): Trainin
     scores.reduced_volume += 20
     scores.high_volume -= 20
     scores.high_intensity -= 15
-    reasons.push({ signal: '過度訓練', emoji: '🟠', description: `過度訓練風險偏高（ACWR ${ra.overtrainingRisk.acwr ?? '?'}），建議減量` })
+    reasons.push({ signal: '過度訓練', emoji: '🟠', description: `這週練太多、過度訓練風險偏高，建議減量（負荷比 ${ra.overtrainingRisk.acwr ?? '?'}）` })
   } else if (ra?.overtrainingRisk.riskLevel === 'moderate') {
     scores.reduced_volume += 10
     scores.high_volume -= 10
-    reasons.push({ signal: '過度訓練', emoji: '🟡', description: `過度訓練風險中等（ACWR ${ra.overtrainingRisk.acwr ?? '?'}），注意負荷管理` })
+    reasons.push({ signal: '過度訓練', emoji: '🟡', description: `這週練的量偏多，先別再加（負荷比 ${ra.overtrainingRisk.acwr ?? '?'}）` })
   }
 
   // --- ANS Balance (from recovery-engine) ---

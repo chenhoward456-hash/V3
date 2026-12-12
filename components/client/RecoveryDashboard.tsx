@@ -88,11 +88,12 @@ const levelBadge: Record<RecoveryLevelInfo['level'], { color: string; ring: stri
   struggling: { color: 'text-amber-700', ring: 'ring-amber-200' },
   critical: { color: 'text-rose-600', ring: 'ring-rose-200' },
 }
+// DESIGN.md：中性卡＋色點，不用整片色底（2026-12-12 UI 稽核）
 const verdictStyle: Record<RecoveryLevelInfo['level'], { dot: string; box: string; text: string }> = {
-  optimal: { dot: 'bg-emerald-500', box: 'bg-emerald-50 border-emerald-200', text: 'text-emerald-900' },
-  good: { dot: 'bg-amber-500', box: 'bg-amber-50 border-amber-200', text: 'text-amber-900' },
-  struggling: { dot: 'bg-amber-600', box: 'bg-amber-100 border-amber-300', text: 'text-amber-900' },
-  critical: { dot: 'bg-rose-500', box: 'bg-rose-50 border-rose-200', text: 'text-rose-900' },
+  optimal: { dot: 'bg-emerald-500', box: 'bg-slate-50 border-slate-200', text: 'text-slate-900' },
+  good: { dot: 'bg-amber-500', box: 'bg-slate-50 border-slate-200', text: 'text-slate-900' },
+  struggling: { dot: 'bg-amber-600', box: 'bg-slate-50 border-slate-200', text: 'text-slate-900' },
+  critical: { dot: 'bg-rose-500', box: 'bg-slate-50 border-slate-200', text: 'text-slate-900' },
 }
 const levelStroke: Record<RecoveryLevelInfo['level'], string> = {
   optimal: '#22c55e', good: '#3D6E9E', struggling: '#f59e0b', critical: '#ef4444',
@@ -366,7 +367,7 @@ export default function RecoveryDashboard({ clientId, recentWellness, trainingPl
               {/* ACWR 區塊 */}
               {data.overtrainingRisk.acwr !== null && (
                 <div>
-                  <p className="text-xs font-medium text-gray-500 mb-1.5">急慢性負荷比 (ACWR)</p>
+                  <p className="text-xs font-medium text-gray-500 mb-1.5">這週訓練量 vs 前幾週平均（負荷比）</p>
                   <div className="relative h-3 bg-gray-100 rounded-full overflow-hidden">
                     {/* 安全區 0.8-1.3 綠色背景 */}
                     <div
@@ -389,7 +390,7 @@ export default function RecoveryDashboard({ clientId, recentWellness, trainingPl
                     <span className="text-xs text-gray-400">2.0</span>
                   </div>
                   <p className="text-xs text-gray-600 mt-1">
-                    當前 ACWR: <span className="font-semibold">{data.overtrainingRisk.acwr.toFixed(2)}</span>
+                    負荷比 <span className="font-semibold">{data.overtrainingRisk.acwr.toFixed(2)}</span>
                     {data.overtrainingRisk.monotony !== null && (
                       <span className="text-gray-400 ml-2">
                         單調性: {data.overtrainingRisk.monotony.toFixed(1)}

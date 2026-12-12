@@ -853,7 +853,7 @@ export default function TrainingLog({ todayTraining, trainingLogs, wellness, cli
 
   return (
     <div className="bg-white border border-slate-200 rounded-2xl p-5 mb-6">
-      <h2 className="text-xl font-semibold text-gray-900 mb-4">訓練紀錄</h2>
+      {/* 標題由外層 CollapsibleSection「訓練紀錄」講，卡內不重複（2026-12-12 UI 稽核） */}
       <div className="space-y-4">
         {/* 今日訓練準備度（簡單模式隱藏）— 中性卡 + 狀態色點，去除整片底色 */}
         {!simpleMode && readiness && readiness.recoveryScore != null && (() => {

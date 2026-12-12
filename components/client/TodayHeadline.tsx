@@ -134,6 +134,8 @@ export interface TodayHeadlineProps {
   engine?: EngineActionInput | null
   /** 點「有健康指標要留意」→ 切到健康分頁（血檢進退）。原本寫「往下看血檢」但首頁往下根本沒有血檢 */
   onOpenLab?: () => void
+  /** 引擎判定的細節只在「進度」講一次；首頁只留一句＋這個連結（同一件事不講三次） */
+  onOpenProgress?: () => void
   /** 上方已有體重主數字時，判定句不要再寫一次（週排程的舊數字會跟即時主數字對不上）*/
   hideVerdictNumbers?: boolean
   /** 最近一次量體重是幾天前（null＝不知道）*/
@@ -153,6 +155,7 @@ function TodayHeadlineInner({
   weeklyTasks,
   hasAttention,
   onOpenLab,
+  onOpenProgress,
   recentlyActive,
   engine,
   hideVerdictNumbers,
@@ -189,7 +192,9 @@ function TodayHeadlineInner({
   const engineAction = engine && (engineOff || engine.refeedSuggested) ? engineActionText(engine, goalType) : null
   const engineTitle = engineOff ? degradeToSafe(engine!.statusLabel || '狀態要留意').text : null
   const engineDetailRaw = engineOff && engine?.message ? degradeToSafe(engine.message).text : null
-  const engineDetail = engineDetailRaw && engineDetailRaw.length > 90 ? `${engineDetailRaw.slice(0, 90)}…` : engineDetailRaw
+  // 有進度分頁可去 → 首頁不重講引擎長訊息（細節在進度的「目標體重計畫」），只放連結
+  const engineDetail = onOpenProgress ? null
+    : engineDetailRaw && engineDetailRaw.length > 90 ? `${engineDetailRaw.slice(0, 90)}…` : engineDetailRaw
 
   // Fallback：沒有伺服器判定(weekly_tasks 只餵得到少數活躍者)時，主線仍要有一句話——
   // 讓「管家」對全班成立，不只有 cron 生得出任務的人。沒在記錄的人 → 推去開始（直接對打留存）。
@@ -270,12 +275,14 @@ function TodayHeadlineInner({
       )}
 
       {/* 佐證小字 + 血檢留意（跟減脂軌跡是兩個軸，收斂成一句，不當紅字嚇人） */}
-      {(engineDetail || verdict?.detail || hasAttention) && (
+      {(engineDetail || verdict?.detail || hasAttention || (engineOff && onOpenProgress)) && (
         <p className="text-xs text-slate-500 leading-relaxed mt-2.5">
-          {engineDetail ?? verdict?.detail}
+          {engineOff && onOpenProgress
+            ? <button type="button" onClick={onOpenProgress} className="text-primary-700 underline underline-offset-2">為什麼？看進度 →</button>
+            : (engineDetail ?? verdict?.detail)}
           {hasAttention && (
             <>
-              {(engineDetail ?? verdict?.detail) ? ' · ' : ''}
+              {(engineOff && onOpenProgress) || (engineDetail ?? verdict?.detail) ? ' · ' : ''}
               {onOpenLab
                 ? <button type="button" onClick={onOpenLab} className="text-amber-700 underline underline-offset-2">有健康指標要留意，看血檢進退 →</button>
                 : <span className="text-amber-600">有健康指標要留意，到「健康」看血檢</span>}

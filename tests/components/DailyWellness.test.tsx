@@ -51,9 +51,10 @@ describe('DailyWellness', () => {
   })
 
   // ---- Renders title ----
-  it('renders the daily wellness heading', () => {
+  // 標題由外層 CollapsibleSection 講，卡內不重複（2026-12-12 UI 稽核）
+  it('does not repeat the daily wellness heading inside the card', () => {
     renderWellness()
-    expect(screen.getByText('每日感受')).toBeInTheDocument()
+    expect(screen.queryByText('每日感受')).not.toBeInTheDocument()
   })
 
   // ---- Renders core fields (sleep, energy, training drive) ----
