@@ -48,7 +48,9 @@ export default function BehaviorInsights({ clientId, code, isFree }: BehaviorIns
   const containerRef = useRef<HTMLDivElement>(null)
   const [inView, setInView] = useState(false)
 
-  // 進入視口才打 /api/insights（首屏/切 tab 時不預先 fetch）
+  // 2026-12-12：原本「捲到附近才打 /api/insights」→ 學員捲到這裡還要再等整支 API（正式站 ~1 秒）。
+  // 這張卡在「進度」分頁底部、不在首頁首屏，改成 mount 後稍等就預抓；捲到附近時資料通常已經好了。
+  // inView 只決定「什麼時候開始畫」（沒捲到前不畫骨架）。
   useEffect(() => {
     const el = containerRef.current
     if (!el || typeof IntersectionObserver === 'undefined') { setInView(true); return }
@@ -62,8 +64,15 @@ export default function BehaviorInsights({ clientId, code, isFree }: BehaviorIns
     return () => observer.disconnect()
   }, [])
 
+  const [fetchStarted, setFetchStarted] = useState(false)
   useEffect(() => {
-    if (!inView) return
+    const t = setTimeout(() => setFetchStarted(true), 400)
+    return () => clearTimeout(t)
+  }, [])
+
+  const shouldFetch = fetchStarted || inView
+  useEffect(() => {
+    if (!shouldFetch) return
     const fetchInsights = async () => {
       try {
         const res = await fetch(`/api/insights?clientId=${clientId}&code=${code}`)
@@ -76,7 +85,7 @@ export default function BehaviorInsights({ clientId, code, isFree }: BehaviorIns
       finally { setLoading(false) }
     }
     fetchInsights()
-  }, [inView, clientId, code])
+  }, [shouldFetch, clientId, code])
 
   // 還沒捲到附近：只放一條看不見的哨兵給 IntersectionObserver，不畫骨架
   //（2026-12-12 UI 稽核：沒捲到就永遠是一塊灰框；沒洞察的人最後整塊消失、版面跳動）
