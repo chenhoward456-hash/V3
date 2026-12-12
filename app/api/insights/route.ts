@@ -9,24 +9,31 @@ const supabase = createServiceSupabase()
 export async function GET(request: NextRequest) {
   // Rate limiting：防止暴力枚舉 unique_code
   const ip = getClientIP(request)
-  const { allowed } = await rateLimit(`insights:${ip}`, 10, 60_000)
+  const { searchParams } = new URL(request.url)
+  const clientId = searchParams.get('clientId')
+
+  // 限流（Upstash）跟查學員是兩趟獨立的網路來回 → 同時發，不要排隊（2026-12-12：這支 API 正式站 ~1 秒）。
+  // 被限流時查到的學員資料直接丟掉、照樣回 429，不洩漏任何東西。
+  const [{ allowed }, clientRes] = await Promise.all([
+    rateLimit(`insights:${ip}`, 10, 60_000),
+    clientId
+      ? supabase
+          .from('clients')
+          .select('id, unique_code, gender, goal_type, subscription_tier, is_active, expires_at')
+          .eq('unique_code', clientId)
+          .single()
+      : Promise.resolve({ data: null, error: null }),
+  ])
   if (!allowed) {
     return NextResponse.json({ error: '請求過於頻繁，請稍後再試' }, { status: 429 })
   }
-
-  const { searchParams } = new URL(request.url)
-  const clientId = searchParams.get('clientId')
   if (!clientId) {
     return NextResponse.json({ error: '缺少 clientId' }, { status: 400 })
   }
 
   try {
     // 1. 取得學員基本資料
-    const { data: client, error: clientErr } = await supabase
-      .from('clients')
-      .select('id, unique_code, gender, goal_type, subscription_tier, is_active, expires_at')
-      .eq('unique_code', clientId)
-      .single()
+    const { data: client, error: clientErr } = clientRes
 
     if (clientErr || !client) {
       return NextResponse.json({ error: '找不到學員' }, { status: 404 })
