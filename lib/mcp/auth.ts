@@ -74,7 +74,33 @@ export const envTokenResolver: CallerResolver = {
   },
 }
 
-let current: CallerResolver = envTokenResolver
+/**
+ * OAuth 版（2026-12-12）：claude.ai 自訂連接器登入後拿到的 access token（lib/mcp/oauth.ts 簽發）。
+ * tokenId 用「學員＋連接器」固定的短碼，不隨每小時換新的 token 變，限流才算得準。
+ */
+export const oauthResolver: CallerResolver = {
+  async resolve(req) {
+    const h = req.headers.get('authorization') ?? ''
+    const m = /^Bearer\s+(v3at\.\S+)\s*$/i.exec(h)
+    if (!m) return null
+    const { oauthSecret, readAccessToken } = await import('./oauth')
+    const secret = oauthSecret()
+    if (!secret) return null
+    const p = readAccessToken(m[1], secret, new Date())
+    if (!p) return null
+    const scopes = p.sc.split(' ').filter((s): s is 'read' | 'write' => s === 'read' || s === 'write')
+    return { clientId: p.sub, tokenId: `o_${sha256Hex(`${p.sub}:${p.ct}`).slice(0, 12)}`, scopes }
+  },
+}
+
+/** 預設：先試 OAuth token（有 v3at. 前綴），再試環境變數通行證 */
+export const defaultResolver: CallerResolver = {
+  async resolve(req) {
+    return (await oauthResolver.resolve(req)) ?? (await envTokenResolver.resolve(req))
+  },
+}
+
+let current: CallerResolver = defaultResolver
 
 export function getCallerResolver(): CallerResolver {
   return current

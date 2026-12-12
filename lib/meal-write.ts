@@ -167,3 +167,65 @@ export async function addMealToDay(
 
   return { ok: true, eatenAt, entries: inserted, meal, totals: pickDayTotals(saved), logId, logCreated }
 }
+
+export type RemoveMealResult =
+  | { ok: true; deleted: number; entries: Record<string, unknown>[]; meal: MealTotals; totals: DayTotals | null }
+  | { ok: false; status: number; error: string }
+
+/**
+ * 刪一餐（2026-12-12 從 app/api/meal-entries/route.ts 的 DELETE 抽出來，網頁與 MCP delete_meal 共用；行為不變）。
+ *   第 1 步：先刪明細（只刪 select 到的列）
+ *   第 2 步：再從 nutrition_logs 當天總數扣回（每欄 max 0；原本 null 的欄位不動）；失敗就把明細原樣 insert 回去
+ * 中途中斷的殘留落在「其他（未逐筆記錄）」：總數 ≥ 明細合計。
+ */
+export async function removeMealFromDay(db: Db, clientDbId: string, date: string, eatenAt: string): Promise<RemoveMealResult> {
+  const { data: rows, error: rowsError } = await db
+    .from('meal_entries')
+    .select(MEAL_ENTRY_COLS)
+    .eq('client_id', clientDbId)
+    .eq('date', date)
+    .eq('eaten_at', eatenAt)
+  if (rowsError) return { ok: false, status: 500, error: '查詢每餐明細失敗' }
+  if (!rows || rows.length === 0) return { ok: false, status: 404, error: '找不到這一餐' }
+
+  const meal = sumMealItems(rows)
+  const ids = rows.map((r: { id: string }) => r.id)
+
+  const { data: existing, error: existingError } = await db
+    .from('nutrition_logs')
+    .select(`id, ${MEAL_TOTAL_COLS}`)
+    .eq('client_id', clientDbId)
+    .eq('date', date)
+    .maybeSingle()
+  if (existingError) return { ok: false, status: 500, error: '查詢飲食紀錄失敗' }
+
+  const { error: deleteError } = await db.from('meal_entries').delete().eq('client_id', clientDbId).in('id', ids)
+  if (deleteError) return { ok: false, status: 500, error: '刪除這餐失敗' }
+
+  const reinsert = () =>
+    db.from('meal_entries').insert(rows.map((r: Record<string, unknown>) => ({ ...r, client_id: clientDbId, food_id: null })))
+
+  let totals: DayTotals | null = pickDayTotals(existing)
+  if (existing) {
+    const prev = existing as Record<string, unknown>
+    const patch: Record<string, number> = {}
+    for (const [col, key] of MEAL_FIELD_MAP) {
+      if (prev[col] == null) continue
+      patch[col] = Math.max(0, r2((Number(prev[col]) || 0) - meal[key]))
+    }
+    if (Object.keys(patch).length > 0) {
+      const { data, error } = await db
+        .from('nutrition_logs')
+        .update(patch)
+        .eq('id', (existing as { id: string }).id)
+        .select(MEAL_TOTAL_COLS)
+        .single()
+      if (error || !data) {
+        await reinsert()
+        return { ok: false, status: 500, error: '更新飲食紀錄失敗' }
+      }
+      totals = pickDayTotals(data)
+    }
+  }
+  return { ok: true, deleted: rows.length, entries: rows, meal, totals }
+}
