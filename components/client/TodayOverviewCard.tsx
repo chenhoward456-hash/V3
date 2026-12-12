@@ -206,14 +206,7 @@ function generateInsight(
     }
   }
 
-  // ── Fallback: streak info ──
-  if (overallStreak >= 3) {
-    return {
-      message: `連續第 ${overallStreak} 天記錄，繼續保持`,
-      type: 'neutral',
-    }
-  }
-
+  // 連續天數平常只在首頁主卡顯示；這裡不再拿它當 fallback（同一個數字講第三次）
   return null
 }
 
@@ -270,11 +263,6 @@ function TodayOverviewCardInner({
             <p className="text-xs text-gray-500">今天還沒有紀錄</p>
           )}
         </div>
-        {overallStreak > 0 && (
-          <div className="flex items-center bg-slate-50 border border-slate-200 rounded-full px-2.5 py-0.5 ml-2 shrink-0">
-            <span className="text-xs font-bold text-amber-600 tabular-nums">連續 {overallStreak} 天</span>
-          </div>
-        )}
       </div>
 
       {/* 備賽模式：FFM 推算的「參考上台範圍」（體重 vs 目標已移到備賽作戰室，這裡不重複） */}

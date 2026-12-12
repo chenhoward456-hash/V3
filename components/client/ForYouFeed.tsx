@@ -6,11 +6,13 @@ import type { LabResultRow } from '@/lib/lab-trend-analyzer'
 import { getTaiwanDate } from '@/lib/date-utils'
 
 // 語意用 CSS 色點承接（emoji icon 依 DESIGN.md 移除；lib/client-feed 的 icon 欄位不再渲染）
+// DESIGN.md：狀態＝中性白卡＋一顆色點，不用整片色底；標題一律墨色（2026-12-12 UI 稽核）
+const NEUTRAL_BOX = 'bg-white border-slate-200'
 const TONE_STYLE: Record<FeedTone, { box: string; title: string; dot: string }> = {
-  good:  { box: 'bg-emerald-50/70 border-emerald-100', title: 'text-emerald-800', dot: 'bg-emerald-500' },
-  alert: { box: 'bg-rose-50/70 border-rose-100',       title: 'text-rose-800',    dot: 'bg-rose-500' },
-  warn:  { box: 'bg-amber-50/70 border-amber-100',     title: 'text-amber-800',   dot: 'bg-amber-500' },
-  info:  { box: 'bg-primary-50/70 border-primary-100',       title: 'text-primary-800',    dot: 'bg-primary-500' },
+  good:  { box: NEUTRAL_BOX, title: 'text-slate-900', dot: 'bg-emerald-500' },
+  alert: { box: NEUTRAL_BOX, title: 'text-slate-900', dot: 'bg-rose-500' },
+  warn:  { box: NEUTRAL_BOX, title: 'text-slate-900', dot: 'bg-amber-500' },
+  info:  { box: NEUTRAL_BOX, title: 'text-slate-900', dot: 'bg-primary-500' },
 }
 
 function Row({ card, onDismiss }: { card: FeedCard; onDismiss: (id: string) => void }) {

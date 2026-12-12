@@ -28,7 +28,7 @@ const EXP_CLS: Record<ExperimentGrade['status'], string> = {
 const fmt = (n: number) => (Math.abs(n) >= 100 ? Math.round(n).toLocaleString() : String(Math.round(n * 100) / 100))
 
 const GRADE: Record<HypothesisGrade['status'], { text: string; cls: string }> = {
-  pending: { text: '等下次抽血對答案', cls: 'text-slate-500' },
+  pending: { text: '等下次抽血驗證', cls: 'text-slate-500' },
   overdue: { text: '該重測了', cls: 'text-amber-700' },
   confirmed: { text: '達成：方向對、也到目標', cls: 'text-emerald-700' },
   partial: { text: '有進步，還沒到目標', cls: 'text-amber-700' },
@@ -83,24 +83,34 @@ function Row({ s, hyps, ctxText }: { s: MarkerStory; hyps: Data['hypotheses']; c
               : '在很好的範圍'}
         </p>
       )}
-      {ctxText && <p className="text-sm text-slate-600 mt-1">{ctxText}</p>}
-      {retest && <p className="text-xs text-slate-500 mt-1">{retest}</p>}
-      {hyps.map(h => {
-        const g = GRADE[h.grade.status]
-        const target = h.expected_value != null ? `${h.expected_direction === 'down' ? '≤' : '≥'} ${h.expected_value}` : ''
-        const dir = h.expected_direction === 'up' ? '回升' : h.expected_direction === 'down' ? '下降' : '維持'
-        return (
-          <div key={h.id} className="mt-2 rounded-xl border border-slate-200 p-3 text-sm">
-            <p className="font-medium text-slate-900">教練的預測：{dir} {target}</p>
-            {h.action && <p className="text-slate-600 mt-0.5">做法：{h.action}</p>}
-            <p className={`mt-1 font-medium ${g.cls}`}>
-              {g.text}
-              {!h.grade.result && h.retest_by && <span className="font-normal text-slate-500">（預計 {h.retest_by}）</span>}
-              {h.grade.result && <span className="font-normal text-slate-600">（{h.grade.result.date}：{fmt(h.grade.result.value)}）</span>}
-            </p>
-          </div>
-        )
-      })}
+      {/* 2026-12-12 UI 稽核：健康頁 ~9 個手機畫面高 —— 每行預設只留「數字＋變好／變差」，
+          那段期間吃多少／重測建議／教練預測收進「細節」，點開才看 */}
+      {(ctxText || retest || hyps.length > 0) && (
+        <details className="mt-1 group">
+          <summary className="text-xs text-primary-700 cursor-pointer py-0.5 list-none">
+            {hyps.length > 0 ? `教練預測：${GRADE[hyps[0].grade.status].text}` : '細節'}
+            <span className="ml-1 inline-block transition-transform group-open:rotate-90">›</span>
+          </summary>
+        {ctxText && <p className="text-sm text-slate-600 mt-1">{ctxText}</p>}
+        {retest && <p className="text-xs text-slate-500 mt-1">{retest}</p>}
+        {hyps.map(h => {
+          const g = GRADE[h.grade.status]
+          const target = h.expected_value != null ? `${h.expected_direction === 'down' ? '≤' : '≥'} ${h.expected_value}` : ''
+          const dir = h.expected_direction === 'up' ? '回升' : h.expected_direction === 'down' ? '下降' : '維持'
+          return (
+            <div key={h.id} className="mt-2 rounded-xl border border-slate-200 p-3 text-sm">
+              <p className="font-medium text-slate-900">教練的預測：{dir} {target}</p>
+              {h.action && <p className="text-slate-600 mt-0.5">做法：{h.action}</p>}
+              <p className={`mt-1 font-medium ${g.cls}`}>
+                {g.text}
+                {!h.grade.result && h.retest_by && <span className="font-normal text-slate-500">（預計 {h.retest_by}）</span>}
+                {h.grade.result && <span className="font-normal text-slate-600">（{h.grade.result.date}：{fmt(h.grade.result.value)}）</span>}
+              </p>
+            </div>
+          )
+        })}
+        </details>
+      )}
     </div>
   )
 }

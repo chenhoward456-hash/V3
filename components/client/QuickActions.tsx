@@ -308,7 +308,8 @@ export default function QuickActions({ enabledSections, onNavigate, topSummary, 
   if (enabledSections.length === 0 && !bonusSlot && !mustDoSlot && !afterWeightSlot && !headlineSlot) return null
 
   const hasWeight = !!(showQuickWeight && onQuickWeight)
-  const hasSummaryLine = !!topSummary && (topSummary.todayCarbs != null || (topSummary.streak != null && topSummary.streak >= 3))
+  // 連續天數只在首頁頂部主卡講一次（2026-12-12 UI 稽核：同屏講 2 次、這裡還用禁用的橘字）
+  const hasSummaryLine = !!topSummary && topSummary.todayCarbs != null
 
   // ⚠️ 2026-11-29：體重是唯一必做 → 只有體重留在上面那張卡。
   // 飲食／補品／感受／訓練 + 跳明細的按鈕全收進「加分（可選）」，預設收起來。
@@ -333,9 +334,6 @@ export default function QuickActions({ enabledSections, onNavigate, topSummary, 
                   <span className="text-gray-500">今天碳水 <span className="font-semibold text-slate-700 tabular-nums">{topSummary.todayCarbs}g</span>（{topSummary.peakLabel || (topSummary.isTrainingDay ? '訓練日' : '休息日')}）</span>
                 )}
               </div>
-              {topSummary.streak != null && topSummary.streak >= 3 && (
-                <span className="text-xs font-bold text-amber-600 tabular-nums">連續 {topSummary.streak} 天</span>
-              )}
             </div>
           )}
         </div>

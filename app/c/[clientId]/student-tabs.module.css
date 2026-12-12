@@ -1,5 +1,5 @@
 .shell { background: #F5F6F7; } /* = tailwind `page` token（DESIGN.md 2026-11-30） */
-.content { max-width: 880px; padding-top: 20px; padding-bottom: 120px; }
+.content { max-width: 880px; padding-top: 20px; padding-bottom: 24px; /* 底部導覽列的空間由下方 footer 的 pb-24 留，這裡不再重複留 120px（2026-12-12 UI 稽核） */ }
 .title { display: flex; align-items: center; gap: 10px; margin: 26px 0 22px; color: #0f172a; }
 .title h1 { font-family: var(--font-noto-sans-tc), var(--font-inter), sans-serif; font-size: 26px; font-weight: 650; letter-spacing: -.04em; }
 .title svg { width: 24px; height: 24px; stroke-width: 1.5; }

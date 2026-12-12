@@ -41,6 +41,9 @@ interface ClientHeaderProps {
   hideStatusBadge?: boolean
   /** 備賽倒數 Banner 只在今日分頁出現（含階段選擇器）；其他分頁不跟著頁首重複 */
   showCountdown?: boolean
+  /** 日期切換列：只在跟「哪一天」有關的分頁顯示（今日／計畫）。進度／健康／更多不是看某一天，
+   *  每頁都掛「今天」會讓人搞不清楚在哪（2026-12-12 UI 稽核） */
+  showDateNav?: boolean
 }
 
 export default function ClientHeader({
@@ -73,6 +76,7 @@ export default function ClientHeader({
   onCancelSubscription,
   hideStatusBadge,
   showCountdown = true,
+  showDateNav = true,
 }: ClientHeaderProps) {
   const formatSelectedDate = (dateStr: string) => {
     if (dateStr === today) return '今天'
@@ -286,6 +290,7 @@ export default function ClientHeader({
       </div>
 
       {/* 日期導航 */}
+      {showDateNav && (
       <div className="flex items-center justify-between bg-gray-50 rounded-2xl px-3 py-2 mb-3">
         <button onClick={() => onDateChange(-1)} className="p-1.5 rounded-full hover:bg-gray-200 transition-colors text-gray-500">
           <ChevronLeft size={18} />
@@ -328,6 +333,7 @@ export default function ClientHeader({
           <ChevronRight size={18} />
         </button>
       </div>
+      )}
 
       {/* 明日預覽 Banner */}
       {selectedDate > today && (

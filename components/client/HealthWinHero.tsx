@@ -17,7 +17,7 @@ interface Data { today: string; groups: HorsemanView[]; hypotheses: Hyp[] }
 
 const GRADED = new Set(['confirmed', 'partial', 'no_change', 'refuted'])
 const VERDICT: Record<string, string> = {
-  confirmed: '猜對了', partial: '方向對，還沒到目標', no_change: '還沒看到明顯變化', refuted: '跟預期相反',
+  confirmed: '有效', partial: '方向對，還沒到目標', no_change: '還沒看到明顯變化', refuted: '跟預期相反',
 }
 const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`
 const fmt = (v: number) => (Math.abs(v) >= 100 ? Math.round(v).toString() : (Math.round(v * 10) / 10).toString())
@@ -94,7 +94,7 @@ export default function HealthWinHero({ code }: { code: string }) {
   return (
     <section className="mb-4 overflow-hidden rounded-2xl bg-slate-950 text-white">
       <div className="px-6 pb-6 pt-6">
-        <p className="text-xs font-medium tracking-wide text-slate-400">你的身體有沒有照預測走</p>
+        <p className="text-xs font-medium tracking-wide text-slate-400">教練的調整，血檢驗證了幾項</p>
         <div className="mt-5 flex items-end gap-5">
           <div className="min-w-0 flex-1">
             {graded.length > 0 ? (
@@ -105,7 +105,7 @@ export default function HealthWinHero({ code }: { code: string }) {
                 </p>
                 <p className="mt-3 flex items-center gap-2 text-sm text-slate-200">
                   {hits.length > 0 && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" aria-hidden="true" />}
-                  預測猜對
+                  項調整已驗證有效
                 </p>
               </>
             ) : (
@@ -114,9 +114,9 @@ export default function HealthWinHero({ code }: { code: string }) {
           </div>
           {waiting.length > 0 && (
             <p className="w-[46%] shrink-0 border-l border-white/15 pl-5 text-xs leading-relaxed text-slate-400 tabular-nums">
-              <span className="block">還有 <span className="text-base font-semibold text-slate-200">{waiting.length}</span> 題等</span>
+              <span className="block">還有 <span className="text-base font-semibold text-slate-200">{waiting.length}</span> 項</span>
               <span className="my-1 block font-medium text-slate-200">{nextDate ? ` ${nextDate} ` : '下次'}</span>
-              <span className="block">抽血對答案</span>
+              <span className="block">抽血再驗</span>
             </p>
           )}
         </div>

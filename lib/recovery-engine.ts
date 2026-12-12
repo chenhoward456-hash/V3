@@ -577,15 +577,15 @@ function assessOvertrainingRisk(trainingLogs: TrainingLogEntry[]): OvertrainingR
   if (acwr != null) {
     if (acwr > 1.5) {
       riskScore += 3
-      reasons.push(`ACWR ${acwr} 遠超安全區（>1.5），急性負荷暴增`)
+      reasons.push(`這週練的量比前幾週平均暴增，建議減量（負荷比 ${acwr}，超過 1.5 就該降）`)
     } else if (acwr > 1.3) {
       riskScore += 2
-      reasons.push(`ACWR ${acwr} 超出安全區（0.8-1.3），注意負荷管理`)
+      reasons.push(`這週練的量比前幾週多不少，別再往上加（負荷比 ${acwr}，安全區 0.8–1.3）`)
     } else if (acwr < 0.8) {
       riskScore += 1
-      reasons.push(`ACWR ${acwr} 低於安全區（<0.8），訓練刺激可能不足`)
+      reasons.push(`這週練的量比前幾週少很多，刺激可能不夠（負荷比 ${acwr}，低於 0.8）`)
     } else {
-      reasons.push(`ACWR ${acwr} 在安全區（0.8-1.3）`)
+      reasons.push(`這週練的量跟前幾週差不多，節奏穩（負荷比 ${acwr}）`)
     }
   }
 

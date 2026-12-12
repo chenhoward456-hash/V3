@@ -78,9 +78,13 @@ export default function BehaviorInsights({ clientId, code, isFree }: BehaviorIns
     fetchInsights()
   }, [inView, clientId, code])
 
+  // 還沒捲到附近：只放一條看不見的哨兵給 IntersectionObserver，不畫骨架
+  //（2026-12-12 UI 稽核：沒捲到就永遠是一塊灰框；沒洞察的人最後整塊消失、版面跳動）
+  if (!inView) return <div ref={containerRef} aria-hidden className="h-px" />
+
   if (loading) {
     return (
-      <div ref={containerRef} className="bg-white border border-slate-200 rounded-2xl p-5 mb-4 animate-pulse">
+      <div className="bg-white border border-slate-200 rounded-2xl p-5 mb-4 animate-pulse">
         <div className="h-5 w-32 bg-slate-200 rounded mb-3" />
         <div className="space-y-3">
           <div className="h-16 bg-slate-100 rounded-xl" />

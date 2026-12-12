@@ -64,6 +64,11 @@ const MUSCLE_GROUP_ZH: Record<string, string> = {
   chest: '胸', back: '背', legs: '腿', leg: '腿', shoulders: '肩', shoulder: '肩',
   biceps: '二頭', triceps: '三頭', arms: '手臂', arm: '手臂',
   core: '核心', abs: '核心', glutes: '腿', cardio: '有氧', other: '其他',
+  // lib/volume-audit.ts 的細分肌群 key（AI 助理／MCP 記組會寫進 muscle_group）→ 併回學員端的大肌群，
+  // 否則計畫頁會露出 quads、delts_front 這種英文代碼，還跟同一部位的「腿」分成兩格（2026-12-12 UI 稽核）
+  quads: '腿', hamstrings: '腿', adductors: '腿', abductors: '腿', calves: '腿',
+  delts_front: '肩', delts_side: '肩', delts_rear: '肩',
+  traps: '背', forearms: '手臂',
 }
 
 function inferMuscleGroup(s: TrainingSetRow): string {

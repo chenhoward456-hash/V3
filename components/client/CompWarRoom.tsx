@@ -54,7 +54,7 @@ function CompWarRoomInner({ bodyData, competitionDate, targetWeight, targetBodyF
   const bfj = bf ? judge(bf.projected, targetBodyFat) : null
 
   // 判定「會不會準時」以體重為主（天天量、可靠）。體脂是目標但 InBody 量測會失真，不當紅燈主依據。
-  let level: 'on' | 'tight' | 'miss' | 'insufficient' = 'insufficient'
+  let level: 'on' | 'tight' | 'miss' | 'far' | 'insufficient' = 'insufficient'
   if (wj) {
     if (wj.ok) level = 'on'
     else if (wj.gap > 2 || daysLeft <= 14) level = 'miss'
@@ -62,11 +62,15 @@ function CompWarRoomInner({ bodyData, competitionDate, targetWeight, targetBodyF
   } else if (bfj && !latePrep) {
     // 沒體重投影、又非後期 → 退而用體脂(仍標caveat)
     level = bfj.ok ? 'on' : bfj.gap > 1.5 ? 'miss' : 'tight'
+  } else if (slopeOnly != null) {
+    // 距賽 >12 週：不預測比賽日，但資料是夠的 —— 不能標「資料不足」（跟首頁「7 天平均／連續 N 天」打架）
+    level = 'far'
   }
 
   // 組合白話結論（體重主、體脂輔且標明量測限制）
   const parts: string[] = []
   if (wj) parts.push(wj.ok ? '體重會準時達標' : `體重還差 ${wj.gap.toFixed(1)}kg、要加速`)
+  else if (slopeOnly != null) parts.push(`離比賽還遠，先看每週速率（${slopeOnly > 0 ? '+' : ''}${slopeOnly.toFixed(1)} kg/週）`)
   else if (curWeight != null) parts.push('體重資料不足、多記幾天')
   if (bfj) parts.push(bfj.ok ? '體脂趨勢也到位' : `體脂目標還差 ${bfj.gap.toFixed(1)}%（量測僅參考）`)
   const headline = parts.join('；')
@@ -75,6 +79,7 @@ function CompWarRoomInner({ bodyData, competitionDate, targetWeight, targetBodyF
     on: { pill: 'bg-emerald-100 text-emerald-700', dot: 'bg-emerald-500', label: '進度達標' },
     tight: { pill: 'bg-amber-100 text-amber-700', dot: 'bg-amber-500', label: '要加速' },
     miss: { pill: 'bg-rose-100 text-rose-700', dot: 'bg-rose-500', label: '來不及' },
+    far: { pill: 'bg-slate-100 text-slate-600', dot: 'bg-slate-400', label: '還早' },
     insufficient: { pill: 'bg-slate-100 text-slate-500', dot: 'bg-slate-300', label: '資料不足' },
   }[level]
 
@@ -114,7 +119,7 @@ function CompWarRoomInner({ bodyData, competitionDate, targetWeight, targetBodyF
           ) : slopeOnly != null ? (
             <p className="text-xs mt-1 text-gray-500">距比賽還有 {daysLeft} 天，現在看速率就好 — 預測太遠不準</p>
           ) : (
-            <p className="text-xs mt-1 text-amber-600">多記幾天才能預測趨勢</p>
+            <p className="text-xs mt-1 text-text-3">多記幾天才能預測趨勢</p>
           )}
         </div>
         {(curBf != null || bf) && (

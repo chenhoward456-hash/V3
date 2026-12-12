@@ -305,7 +305,7 @@ describe('generateRecoveryAssessment', () => {
       if (result.overtrainingRisk.acwr !== null && result.overtrainingRisk.acwr > 1.3) {
         // Risk should be at least moderate (riskScore >= 2)
         expect(['moderate', 'high', 'very_high']).toContain(result.overtrainingRisk.riskLevel)
-        expect(result.overtrainingRisk.reasons.some(r => r.includes('安全區'))).toBe(true)
+        expect(result.overtrainingRisk.reasons.some(r => r.includes('負荷比'))).toBe(true)
       }
     })
 

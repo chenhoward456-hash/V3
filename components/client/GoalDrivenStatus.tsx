@@ -173,17 +173,12 @@ export default function GoalDrivenStatus({ clientId, code, isTrainingDay, onMuta
       return (
         <div className="bg-white border border-slate-200 rounded-2xl p-5 mb-6">
           <h2 className="text-lg font-bold text-gray-900 mb-3">目標體重計畫</h2>
-          <div className={`rounded-xl px-4 py-3 text-sm font-medium ${
-            data.status === 'on_track' ? 'bg-emerald-50 text-emerald-600 border border-emerald-200'
-            : data.status === 'plateau' ? 'bg-amber-50 text-amber-700 border border-amber-200'
-            // 引擎「停滯」跟共用體重趨勢不一致 → 頁層改成共用趨勢的說法（lib/weight-trend.ts），中性色
-            : data.status === WEIGHT_TREND_DISPLAY_STATUS ? 'bg-slate-50 text-slate-700 border border-slate-200'
-            : 'bg-rose-50 text-rose-600 border border-rose-200'
-          }`}>
+          {/* DESIGN.md：狀態＝中性卡＋小色點，不用整片色底。吃不夠／方向偏了是「要留意」不是「異常」→ amber 點 */}
+          <div className="rounded-xl px-4 py-3 text-sm text-slate-700 bg-slate-50 border border-slate-200">
             <span className={`inline-block w-2 h-2 rounded-full mr-1.5 ${
-              data.status === 'on_track' ? 'bg-emerald-500' : data.status === 'plateau' ? 'bg-amber-500' : data.status === WEIGHT_TREND_DISPLAY_STATUS ? 'bg-slate-400' : 'bg-rose-500'
+              data.status === 'on_track' ? 'bg-emerald-500' : data.status === WEIGHT_TREND_DISPLAY_STATUS ? 'bg-slate-400' : 'bg-amber-500'
             }`} />
-            {data.statusLabel} — {data.message}
+            <span className="font-semibold text-slate-900">{data.statusLabel}</span> — {data.message}
           </div>
           {dl && (
             <div className="grid grid-cols-3 gap-2 mt-3">
